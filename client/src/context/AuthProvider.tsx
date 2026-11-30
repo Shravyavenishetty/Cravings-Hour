@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, jsonBody } from '../lib/api';
+import { api, jsonBody, setAuthToken } from '../lib/api';
 import type { AuthUser, Partner } from '../types';
 
 interface MeResponse {
@@ -43,11 +43,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginMutation = useMutation({
     mutationFn: (credentials: Credentials) =>
-      api<{ user: AuthUser }>('/auth/login', {
+      api<{ user: AuthUser; token?: string }>('/auth/login', {
         method: 'POST',
         body: jsonBody(credentials),
       }),
-    onSuccess: async () => {
+    onSuccess: async (data) => {
+      if (data.token) setAuthToken(data.token);
       await queryClient.invalidateQueries({ queryKey: ['me'] });
     },
   });
@@ -66,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logoutMutation = useMutation({
     mutationFn: () => api<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
     onSuccess: async () => {
+      setAuthToken(null);
       queryClient.setQueryData<MeResponse>(['me'], { user: null, partner: null });
       await queryClient.invalidateQueries({ queryKey: ['me'] });
     },

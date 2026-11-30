@@ -70,7 +70,7 @@ authRouter.post(
 
     const token = signSessionToken(user);
     setSessionCookie(res, token);
-    res.json({ user: { id: String(user._id), ...sessionPayload(user) } });
+    res.json({ user: { id: String(user._id), ...sessionPayload(user) }, token });
   }),
 );
 

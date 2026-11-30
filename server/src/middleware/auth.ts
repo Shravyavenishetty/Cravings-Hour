@@ -13,7 +13,10 @@ interface SessionPayload extends jwt.JwtPayload {
 }
 
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
-  const token = req.cookies?.access_token;
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+  const token = req.cookies?.access_token || bearerToken;
 
   if (!token || typeof token !== 'string') {
     next(unauthorized());

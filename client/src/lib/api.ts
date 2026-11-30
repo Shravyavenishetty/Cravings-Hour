@@ -1,5 +1,26 @@
 const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 const baseUrl = rawBaseUrl.endsWith('/api') ? rawBaseUrl : `${rawBaseUrl}/api`;
+const TOKEN_KEY = 'ch_session_token';
+
+export function getAuthToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
 
 export class ApiError extends Error {
   constructor(
@@ -23,6 +44,11 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     headers.set('Content-Type', 'application/json');
   }
 
+  const token = getAuthToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
     headers,
@@ -32,6 +58,9 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const payload = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401) {
+      setAuthToken(null);
+    }
     throw new ApiError(
       (payload as { error?: string } | null)?.error || 'The request could not be completed',
       response.status,
