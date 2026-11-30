@@ -157,7 +157,7 @@ export function Layout() {
   };
 
   return (
-    <div className="min-h-screen lg:flex">
+    <div className="flex h-dvh flex-col overflow-hidden lg:h-auto lg:min-h-screen lg:flex-row lg:overflow-visible">
       <aside
         className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen ${sidebarCollapsed ? 'w-16' : 'w-64'
           }`}
@@ -252,8 +252,8 @@ export function Layout() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-8">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-8">
           <div className="lg:hidden">
             <Brand compact />
           </div>
@@ -270,12 +270,12 @@ export function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 pb-28 pt-6 lg:px-8 lg:pb-10">
+        <main className="flex-1 overflow-y-auto px-4 pb-6 pt-6 lg:overflow-visible lg:px-8 lg:pb-10">
           <Outlet />
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav className="z-40 flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
         {[
           { to: '/', label: 'Home', icon: 'home' as IconName },
           { to: '/sales', label: 'Sales', icon: 'sales' as IconName },
