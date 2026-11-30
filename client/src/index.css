@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #fffef7;
+  --color-brand-100: #f8efe8;
+  --color-brand-200: #f0e8e1;
+  --color-brand-300: #f0ccb1;
+  --color-brand-400: #dfbda3;
+  --color-brand-500: #9f816e;
+  --color-brand-600: #7f4e3c;
+  --color-brand-700: #612f1e;
+  --color-brand-800: #401d13;
+  --color-brand-900: #181009;
+
+  --color-accent-400: #f0ccb1;
+  --color-accent-500: #dfbda3;
+  --color-accent-600: #9f816e;
+  --color-accent-700: #6c331f;
+
+  --color-ink-900: #181009;
+  --color-ink-700: #401d13;
+  --color-ink-500: #7f4e3c;
+
+  --color-canvas: #f8efe8;
+
+  --color-white: #fffef7;
+  --color-slate-50: #fffef7;
+  --color-slate-100: #f8efe8;
+  --color-slate-200: #f0e8e1;
+  --color-slate-300: #dfbda3;
+  --color-slate-400: #9f816e;
+  --color-red-50: #f8efe8;
+  --color-red-200: #dfbda3;
+  --color-red-600: #6c331f;
+  --color-red-700: #401d13;
+  --color-amber-50: #f8efe8;
+  --color-amber-200: #dfbda3;
+  --color-amber-800: #612f1e;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-canvas text-ink-900 antialiased;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
