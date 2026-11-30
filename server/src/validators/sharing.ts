@@ -20,7 +20,7 @@ export const createSetAsideSchema = z
   .object({
     periodId: z.string().optional(),
     date: z.coerce.date(),
-    source: z.enum(['cash', 'upi']),
+    source: z.enum(['cash', 'bank']),
     amount: z.number().positive().max(100_000_000),
     note: z.string().trim().max(200).optional(),
   })

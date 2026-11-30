@@ -27,7 +27,7 @@ test('sales credit cash and UPI while expenses debit them', () => {
     [],
   );
 
-  assert.deepEqual(balances, { cash: 12_000, upi: 6_500, bank: 0, sharing: 0 });
+  assert.deepEqual(balances, { cash: 12_000, upi: 0, bank: 6_500, sharing: 0 });
 });
 
 test('transfers move funds and can be reversed', () => {
@@ -117,10 +117,10 @@ test('advances and confirmed distributions debit sharing while drafts do not', (
     ],
   );
 
-  assert.deepEqual(balances, { cash: 2_000, upi: 2_500, bank: 500, sharing: 6_000 });
+  assert.deepEqual(balances, { cash: 2_000, upi: 0, bank: 3_000, sharing: 6_000 });
 
   const distribution = {
-    payoutAccount: 'upi' as const,
+    payoutAccount: 'bank' as const,
     amountPaise: 2_500,
     status: 'confirmed' as const,
   };

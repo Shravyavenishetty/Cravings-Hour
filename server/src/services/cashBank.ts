@@ -52,17 +52,20 @@ export interface Movement {
 
 export const accountLabels: Record<AccountKey, string> = {
   cash: 'Stall cash',
-  upi: 'Business UPI',
+  upi: 'Bank account (UPI)',
   bank: 'Bank account',
   sharing: 'Sharing fund',
 };
 
 const defaultAccounts = [
   { key: 'cash' as const, name: 'Stall Cash', type: 'cash' as const, openingBalancePaise: 0 },
-  { key: 'upi' as const, name: 'Business UPI', type: 'upi' as const, openingBalancePaise: 0 },
   { key: 'bank' as const, name: 'Bank Account', type: 'bank' as const, openingBalancePaise: 0 },
   { key: 'sharing' as const, name: 'Sharing Fund', type: 'sharing' as const, openingBalancePaise: 0 },
 ];
+
+function normalizeAccountKey(key: AccountKey): AccountKey {
+  return key === 'upi' ? 'bank' : key;
+}
 
 export function toPaise(value: number, label: string): number {
   try {
@@ -110,7 +113,7 @@ export function computeBalances(
   const balances: BalanceMap = { cash: 0, upi: 0, bank: 0, sharing: 0 };
 
   for (const account of accounts) {
-    balances[account.key] = account.openingBalancePaise;
+    balances[normalizeAccountKey(account.key)] += account.openingBalancePaise;
   }
 
   for (const transaction of transactions) {
@@ -154,7 +157,7 @@ export function applyTransactionToBalances(
   const direction = transaction.type === 'sale' ? 1 : -1;
   const factor = reverse ? -direction : direction;
   balances.cash += transaction.cashPaise * factor;
-  balances.upi += transaction.upiPaise * factor;
+  balances.bank += transaction.upiPaise * factor;
 }
 
 export function applyTransferToBalances(
@@ -163,8 +166,8 @@ export function applyTransferToBalances(
   reverse = false,
 ): void {
   const factor = reverse ? -1 : 1;
-  balances[transfer.fromAccount] -= transfer.amountPaise * factor;
-  balances[transfer.toAccount] += transfer.amountPaise * factor;
+  balances[normalizeAccountKey(transfer.fromAccount)] -= transfer.amountPaise * factor;
+  balances[normalizeAccountKey(transfer.toAccount)] += transfer.amountPaise * factor;
 }
 
 export function applySetAsideToBalances(
@@ -173,7 +176,7 @@ export function applySetAsideToBalances(
   reverse = false,
 ): void {
   const factor = reverse ? -1 : 1;
-  balances[setAside.sourceAccount] -= setAside.amountPaise * factor;
+  balances[normalizeAccountKey(setAside.sourceAccount)] -= setAside.amountPaise * factor;
   balances.sharing += setAside.amountPaise * factor;
 }
 
@@ -192,7 +195,7 @@ export function applyDistributionToBalances(
 ): void {
   const factor = reverse ? -1 : 1;
   balances.sharing -= distribution.amountPaise * factor;
-  balances[distribution.payoutAccount] += distribution.amountPaise * factor;
+  balances[normalizeAccountKey(distribution.payoutAccount)] += distribution.amountPaise * factor;
 }
 
 export function assertNonNegative(balances: BalanceMap): void {
@@ -228,13 +231,19 @@ export async function listAccounts(): Promise<AccountBalance[]> {
     ledger.distributions,
   );
 
-  return ledger.accounts.map((account) => ({
-    key: account.key,
-    name: account.name,
-    type: account.type,
-    openingBalancePaise: account.openingBalancePaise,
-    balancePaise: balances[account.key],
-  }));
+  return ledger.accounts
+    .filter((account) => account.key !== 'upi')
+    .map((account) => ({
+      key: account.key,
+      name: account.key === 'bank' ? 'Bank Account (incl. UPI)' : account.name,
+      type: account.type,
+      openingBalancePaise:
+        account.key === 'bank'
+          ? account.openingBalancePaise +
+            (ledger.accounts.find((a) => a.key === 'upi')?.openingBalancePaise ?? 0)
+          : account.openingBalancePaise,
+      balancePaise: balances[account.key],
+    }));
 }
 
 export async function updateOpeningBalance(

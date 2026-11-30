@@ -194,7 +194,7 @@ export async function closePeriod(
 export interface CreateSetAsideInput {
   periodId?: string;
   date: Date;
-  source: 'cash' | 'upi';
+  source: 'cash' | 'bank';
   amount: number;
   note?: string;
 }

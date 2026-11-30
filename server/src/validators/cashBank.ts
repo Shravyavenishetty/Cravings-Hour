@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const accountKeys = ['cash', 'upi', 'bank'] as const;
+export const accountKeys = ['cash', 'bank'] as const;
 
 export const transferSchema = z
   .object({

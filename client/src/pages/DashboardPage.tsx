@@ -107,8 +107,7 @@ export function DashboardPage() {
             { label: "Today's expenses", value: summary?.expensePaise },
             { label: "Today's net", value: summary?.netPaise },
             { label: 'Stall cash', value: accountBalance('cash') },
-            { label: 'Business UPI', value: accountBalance('upi') },
-            { label: 'Bank account', value: accountBalance('bank') },
+            { label: 'Bank account (incl. UPI)', value: accountBalance('bank') },
             { label: 'Reserved sharing', value: sharingQuery.data?.sharingBalancePaise },
             { label: 'Entries today', value: summary?.count, count: true },
           ].map((metric) => (
@@ -175,8 +174,7 @@ export function DashboardPage() {
             {(() => {
               const balanceItems = [
                 { label: 'Stall cash', value: accountBalance('cash'), color: 'bg-brand-400' },
-                { label: 'Business UPI', value: accountBalance('upi'), color: 'bg-brand-800' },
-                { label: 'Bank account', value: accountBalance('bank'), color: 'bg-brand-600' },
+                { label: 'Bank account (incl. UPI)', value: accountBalance('bank'), color: 'bg-brand-800' },
                 {
                   label: 'Reserved sharing',
                   value: sharingQuery.data?.sharingBalancePaise ?? 0,

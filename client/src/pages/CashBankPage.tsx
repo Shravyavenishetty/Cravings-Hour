@@ -16,10 +16,9 @@ interface TransferFormValues {
   note: string;
 }
 
-const transferAccountLabels: Record<TransferAccountKey, string> = {
+const transferAccountLabels: Record<'cash' | 'bank', string> = {
   cash: 'Stall cash',
-  upi: 'Business UPI',
-  bank: 'Bank account',
+  bank: 'Bank account (incl. UPI)',
 };
 
 function initialTransferValues(): TransferFormValues {
@@ -366,14 +365,14 @@ function TransferForm({
         </Field>
         <Field label="From account">
           <select className={inputClass} value={values.from} onChange={(event) => set('from', event.target.value as TransferAccountKey)} required>
-            {(Object.keys(transferAccountLabels) as TransferAccountKey[]).map((key) => (
+            {(['cash', 'bank'] as const).map((key) => (
               <option key={key} value={key}>{transferAccountLabels[key]}</option>
             ))}
           </select>
         </Field>
         <Field label="To account">
           <select className={inputClass} value={values.to} onChange={(event) => set('to', event.target.value as TransferAccountKey)} required>
-            {(Object.keys(transferAccountLabels) as TransferAccountKey[]).map((key) => (
+            {(['cash', 'bank'] as const).map((key) => (
               <option key={key} value={key}>{transferAccountLabels[key]}</option>
             ))}
           </select>

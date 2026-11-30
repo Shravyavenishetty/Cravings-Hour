@@ -196,11 +196,10 @@ export function DailyClosingPage() {
                 Calculated from all recorded activity up to {formatDate(date)}. Set aside today: {formatCurrency(preview?.setAsidePaise ?? 0)}
               </p>
             </div>
-            <div className="grid gap-px bg-slate-200 sm:grid-cols-4">
+            <div className="grid gap-px bg-slate-200 sm:grid-cols-3">
               {[
                 ['Cash', expected.cashPaise],
-                ['UPI', expected.upiPaise],
-                ['Bank', expected.bankPaise],
+                ['Bank (incl. UPI)', expected.bankPaise],
                 ['Sharing', expected.sharingPaise],
               ].map(([label, paise]) => (
                 <div key={String(label)} className="bg-white px-5 py-4">
@@ -214,9 +213,13 @@ export function DailyClosingPage() {
           <Card>
             <h2 className="font-semibold text-ink-900">Actual balances</h2>
             <p className="mt-1 text-sm text-ink-500">Enter the counted balances in rupees.</p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {(['cash', 'upi', 'bank', 'sharing'] as const).map((key) => (
-                <Field key={key} label={`${key[0].toUpperCase()}${key.slice(1)}`}>
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              {([
+                ['cash', 'Cash'],
+                ['bank', 'Bank (incl. UPI)'],
+                ['sharing', 'Sharing'],
+              ] as const).map(([key, label]) => (
+                <Field key={key} label={label}>
                   <input
                     className={inputClass}
                     type="number"

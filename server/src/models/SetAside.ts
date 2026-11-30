@@ -21,7 +21,7 @@ const setAsideSchema = new Schema<ISetAside>(
   {
     periodId: { type: Schema.Types.ObjectId, ref: 'SharingPeriod', required: true, index: true },
     date: { type: Date, required: true, index: true },
-    sourceAccount: { type: String, enum: ['cash', 'upi'], required: true },
+    sourceAccount: { type: String, enum: ['cash', 'upi', 'bank'], required: true },
     amountPaise: { type: Number, required: true, min: 1 },
     note: { type: String, trim: true, maxlength: 200 },
     status: { type: String, enum: ['recorded', 'void'], default: 'recorded', required: true, index: true },

@@ -90,7 +90,7 @@ export function SharingPage() {
   });
 
   const setAsideMutation = useMutation({
-    mutationFn: (values: { date: string; source: 'cash' | 'upi'; amount: string; note: string }) =>
+    mutationFn: (values: { date: string; source: 'cash' | 'bank'; amount: string; note: string }) =>
       api('/sharing/set-asides', {
         method: 'POST',
         body: jsonBody({
@@ -140,7 +140,7 @@ export function SharingPage() {
 
   const handleSetAside = async (values: {
     date: string;
-    source: 'cash' | 'upi';
+    source: 'cash' | 'bank';
     amount: string;
     note: string;
   }) => {
@@ -399,10 +399,10 @@ function SetAsideForm({
   busy: boolean;
   error: string;
   onCancel: () => void;
-  onSubmit: (values: { date: string; source: 'cash' | 'upi'; amount: string; note: string }) => void;
+  onSubmit: (values: { date: string; source: 'cash' | 'bank'; amount: string; note: string }) => void;
 }) {
   const [date, setDate] = useState(() => toDateInputValue(undefined));
-  const [source, setSource] = useState<'cash' | 'upi'>('cash');
+  const [source, setSource] = useState<'cash' | 'bank'>('cash');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
 
@@ -422,9 +422,9 @@ function SetAsideForm({
         </Field>
       </div>
       <Field label="Source account">
-        <select className={inputClass} value={source} onChange={(event) => setSource(event.target.value as 'cash' | 'upi')}>
+        <select className={inputClass} value={source} onChange={(event) => setSource(event.target.value as 'cash' | 'bank')}>
           <option value="cash">Stall cash</option>
-          <option value="upi">Business UPI</option>
+          <option value="bank">Bank account (incl. UPI)</option>
         </select>
       </Field>
       <Field label="Note">

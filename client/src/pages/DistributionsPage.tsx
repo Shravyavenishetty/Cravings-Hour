@@ -434,8 +434,7 @@ function DistributionForm({
           onChange={(event) => setPayoutAccount(event.target.value as TransferAccountKey)}
         >
           <option value="cash">Stall cash</option>
-          <option value="upi">Business UPI</option>
-          <option value="bank">Bank account</option>
+          <option value="bank">Bank account (incl. UPI)</option>
         </select>
       </Field>
       <Field label="Note">

@@ -6,7 +6,7 @@ export const createDistributionSchema = z
     date: z.coerce.date(),
     partnerId: z.string(),
     amount: z.number().positive().max(100_000_000),
-    payoutAccount: z.enum(['cash', 'upi', 'bank']),
+    payoutAccount: z.enum(['cash', 'bank']),
     note: z.string().trim().max(200).optional(),
   })
   .strict();
