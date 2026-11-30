@@ -31,21 +31,23 @@ export function signSessionToken(user: SessionUser): string {
   return jwt.sign(sessionPayload(user), env.JWT_SECRET, options);
 }
 
+function baseCookieOptions() {
+  const secure = env.COOKIE_SECURE === 'true';
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? ('none' as const) : ('lax' as const),
+    path: '/',
+  };
+}
+
 export function setSessionCookie(res: Response, token: string): void {
   res.cookie('access_token', token, {
-    httpOnly: true,
-    secure: env.COOKIE_SECURE === 'true',
-    sameSite: 'lax',
+    ...baseCookieOptions(),
     maxAge: COOKIE_MAX_AGE,
-    path: '/',
   });
 }
 
 export function clearSessionCookie(res: Response): void {
-  res.clearCookie('access_token', {
-    httpOnly: true,
-    secure: env.COOKIE_SECURE === 'true',
-    sameSite: 'lax',
-    path: '/',
-  });
+  res.clearCookie('access_token', baseCookieOptions());
 }

@@ -24,14 +24,19 @@ import { transactionsRouter } from './routes/transactions';
 export function createApp() {
   const app = express();
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
+  const allowedOrigins = env.CLIENT_ORIGIN.split(',')
+    .map((value) => value.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const origin = req.headers.origin;
-    if (origin === env.CLIENT_ORIGIN) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
+    const origin = req.headers.origin?.replace(/\/+$/, '');
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin!);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
     }
