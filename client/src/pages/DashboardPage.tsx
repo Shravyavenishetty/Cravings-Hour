@@ -8,12 +8,10 @@ import {
 import { Card, EmptyState, PageHeader } from '../components/ui';
 import { useAuth } from '../context/AuthProvider';
 import { api } from '../lib/api';
-import { formatCurrency, formatDate, formatPercent, toDateInputValue } from '../lib/format';
+import { formatCurrency, toDateInputValue } from '../lib/format';
 import type {
-  AuditResponse,
   CashBankAccount,
-  OwnershipOverview,
-  PartnersResponse,
+  OrdersResponse,
   ReportData,
   SharingOverview,
   TransactionSummary,
@@ -32,22 +30,14 @@ function SummaryCard({ label, value, note }: { label: string; value: string; not
 export function DashboardPage() {
   const { user } = useAuth();
 
-  const partnersQuery = useQuery({
-    queryKey: ['partners'],
-    queryFn: () => api<PartnersResponse>('/partners'),
-  });
-  const ownershipQuery = useQuery({
-    queryKey: ['ownership'],
-    queryFn: () => api<OwnershipOverview>('/ownership'),
-  });
-  const auditQuery = useQuery({
-    queryKey: ['audit', 'count'],
-    queryFn: () => api<AuditResponse>('/audit?limit=1'),
-  });
   const today = toDateInputValue(undefined);
   const summaryQuery = useQuery({
     queryKey: ['dashboard-summary', today],
     queryFn: () => api<TransactionSummary>(`/transactions/summary?from=${today}`),
+  });
+  const ordersQuery = useQuery({
+    queryKey: ['dashboard-orders', today],
+    queryFn: () => api<OrdersResponse>(`/orders?from=${today}&limit=1`),
   });
   const cashBankQuery = useQuery({
     queryKey: ['cash-bank'],
@@ -62,38 +52,44 @@ export function DashboardPage() {
     queryFn: () => api<ReportData>(`/reports/overview?view=weekly&date=${today}`),
   });
 
-  const partners = partnersQuery.data?.partners ?? [];
-  const activeShares = ownershipQuery.data?.active?.shares ?? [];
-  const totalBasisPoints = activeShares.reduce((sum, share) => sum + share.percentageBasisPoints, 0);
-
   const accounts = cashBankQuery.data?.accounts ?? [];
   const accountBalance = (key: CashBankAccount['key']) =>
     accounts.find((account) => account.key === key)?.balancePaise ?? 0;
   const summary = summaryQuery.data;
+  const todaySpendPaise = (summary?.purchasePaise ?? 0) + (summary?.expensePaise ?? 0);
+  const totalAvailablePaise = accountBalance('cash') + accountBalance('bank');
 
   return (
     <>
       <PageHeader
         title={`Good day, ${user?.name?.split(' ')[0] ?? 'Partner'}`}
-        subtitle="Daily sales, purchases, expenses and cash movements are ready to record."
+        subtitle="Daily sales, orders, expenses and cash movements at a glance."
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard label="Active Partners" value={String(partners.length)} note="Partners with access" />
         <SummaryCard
-          label="Ownership Configured"
-          value={activeShares.length ? formatPercent(totalBasisPoints) : 'Not set'}
-          note={activeShares.length ? `${activeShares.length} partners in arrangement` : 'Create an arrangement'}
+          label="Today's Sales"
+          value={summary ? formatCurrency(summary.salePaise) : '—'}
+          note={summary ? `${summary.count} entries today` : 'Recorded sales'}
         />
         <SummaryCard
-          label="Arrangement Effective"
-          value={formatDate(ownershipQuery.data?.active?.effectiveDate)}
-          note="Current ownership period"
+          label="Today's Orders"
+          value={ordersQuery.data ? String(ordersQuery.data.summary.count) : '—'}
+          note={
+            ordersQuery.data
+              ? `${formatCurrency(ordersQuery.data.summary.totalPaise)} order total`
+              : 'Customer orders'
+          }
         />
         <SummaryCard
-          label="Audit Events"
-          value={auditQuery.data ? String(auditQuery.data.total) : '—'}
-          note="Recorded actions"
+          label="Today's Spend"
+          value={summary ? formatCurrency(todaySpendPaise) : '—'}
+          note="Purchases + expenses"
+        />
+        <SummaryCard
+          label="Total Available"
+          value={cashBankQuery.data ? formatCurrency(totalAvailablePaise) : '—'}
+          note="Cash + Bank (incl. UPI)"
         />
       </div>
 
