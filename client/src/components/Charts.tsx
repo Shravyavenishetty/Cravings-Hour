@@ -33,49 +33,67 @@ export function PeriodBarChart({
     100,
     ...buckets.flatMap((b) => [b.salePaise, b.purchasePaise, b.expensePaise]),
   );
-  const chartHeight = 190;
-  const groupWidth = Math.max(54, Math.min(90, 640 / buckets.length));
-  const svgWidth = Math.max(360, buckets.length * groupWidth + 56);
-  const barWidth = Math.max(8, Math.min(16, (groupWidth - 20) / 3));
+  const chartHeight = 200;
+  const svgWidth = Math.max(640, buckets.length * 76 + 64);
+  const plotWidth = svgWidth - 64;
+  const groupWidth = plotWidth / buckets.length;
+  const barWidth = Math.max(10, Math.min(26, (groupWidth - 24) / 3));
 
   const ticks = [1, 0.75, 0.5, 0.25, 0];
+  const totals = buckets.reduce(
+    (acc, b) => ({
+      salePaise: acc.salePaise + b.salePaise,
+      purchasePaise: acc.purchasePaise + b.purchasePaise,
+      expensePaise: acc.expensePaise + b.expensePaise,
+      netPaise: acc.netPaise + b.netPaise,
+    }),
+    { salePaise: 0, purchasePaise: 0, expensePaise: 0, netPaise: 0 },
+  );
+
+  const activeBucket = hoveredIndex !== null ? buckets[hoveredIndex] : null;
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
-        <div className="flex flex-wrap items-center gap-4 text-xs text-ink-700">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#401d13]" />
-            Sales
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#9f816e]" />
-            Purchases
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#dfbda3]" />
-            Expenses
-          </span>
+    <div className="flex h-full flex-col justify-between gap-4">
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-ink-700">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#401d13]" />
+              Sales
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#9f816e]" />
+              Purchases
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#dfbda3]" />
+              Expenses
+            </span>
+          </div>
+        </div>
+
+        <div className="mb-3 flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-ink-700">
+          {activeBucket ? (
+            <>
+              <span className="font-semibold text-ink-900">{activeBucket.key}</span>
+              <span>Sales: <strong>{formatCurrency(activeBucket.salePaise)}</strong></span>
+              <span>Purchases: <strong>{formatCurrency(activeBucket.purchasePaise)}</strong></span>
+              <span>Expenses: <strong>{formatCurrency(activeBucket.expensePaise)}</strong></span>
+              <span className="ml-auto font-semibold text-ink-900">
+                Net: {formatCurrency(activeBucket.netPaise)}
+              </span>
+            </>
+          ) : (
+            <span className="text-ink-500">Hover over a day/period bar to inspect exact amounts.</span>
+          )}
         </div>
       </div>
 
-      {hoveredIndex !== null && buckets[hoveredIndex] && (
-        <div className="mb-2 flex flex-wrap gap-4 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-ink-700">
-          <span className="font-semibold text-ink-900">{buckets[hoveredIndex].key}</span>
-          <span>Sales: {formatCurrency(buckets[hoveredIndex].salePaise)}</span>
-          <span>Purchases: {formatCurrency(buckets[hoveredIndex].purchasePaise)}</span>
-          <span>Expenses: {formatCurrency(buckets[hoveredIndex].expensePaise)}</span>
-          <span className="font-semibold">
-            Net: {formatCurrency(buckets[hoveredIndex].netPaise)}
-          </span>
-        </div>
-      )}
-
       <div className="overflow-x-auto">
         <svg
-          viewBox={`0 0 ${svgWidth} ${chartHeight + 42}`}
-          className="h-56 w-full min-w-[360px]"
+          viewBox={`0 0 ${svgWidth} ${chartHeight + 28}`}
+          className="h-64 w-full min-w-[420px]"
           role="img"
           aria-label={title}
         >
@@ -159,6 +177,27 @@ export function PeriodBarChart({
             );
           })}
         </svg>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs sm:grid-cols-4">
+        <div className="rounded-lg bg-slate-50 px-3 py-2">
+          <p className="text-ink-500">Total Sales</p>
+          <p className="mt-0.5 text-sm font-bold text-ink-900">{formatCurrency(totals.salePaise)}</p>
+        </div>
+        <div className="rounded-lg bg-slate-50 px-3 py-2">
+          <p className="text-ink-500">Total Purchases</p>
+          <p className="mt-0.5 text-sm font-bold text-ink-900">{formatCurrency(totals.purchasePaise)}</p>
+        </div>
+        <div className="rounded-lg bg-slate-50 px-3 py-2">
+          <p className="text-ink-500">Total Expenses</p>
+          <p className="mt-0.5 text-sm font-bold text-ink-900">{formatCurrency(totals.expensePaise)}</p>
+        </div>
+        <div className="rounded-lg bg-brand-50 px-3 py-2">
+          <p className="text-brand-800">Net</p>
+          <p className={`mt-0.5 text-sm font-bold ${totals.netPaise < 0 ? 'text-red-700' : 'text-brand-900'}`}>
+            {formatCurrency(totals.netPaise)}
+          </p>
+        </div>
       </div>
     </div>
   );
