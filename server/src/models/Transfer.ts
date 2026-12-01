@@ -1,12 +1,13 @@
 import { Schema, model, Types } from 'mongoose';
 
 export type TransferAccountKey = 'cash' | 'upi' | 'bank';
-export type AccountKey = TransferAccountKey | 'sharing';
+export type CashBankAccountKey = TransferAccountKey | 'savings' | 'electricity';
+export type AccountKey = CashBankAccountKey | 'sharing';
 
 export interface ITransfer {
   date: Date;
-  fromAccount: TransferAccountKey;
-  toAccount: TransferAccountKey;
+  fromAccount: CashBankAccountKey;
+  toAccount: CashBankAccountKey;
   amountPaise: number;
   note?: string;
   status: 'recorded' | 'void';
@@ -22,8 +23,18 @@ export interface ITransfer {
 const transferSchema = new Schema<ITransfer>(
   {
     date: { type: Date, required: true, index: true },
-    fromAccount: { type: String, enum: ['cash', 'upi', 'bank'], required: true, index: true },
-    toAccount: { type: String, enum: ['cash', 'upi', 'bank'], required: true, index: true },
+    fromAccount: {
+      type: String,
+      enum: ['cash', 'upi', 'bank', 'savings', 'electricity'],
+      required: true,
+      index: true,
+    },
+    toAccount: {
+      type: String,
+      enum: ['cash', 'upi', 'bank', 'savings', 'electricity'],
+      required: true,
+      index: true,
+    },
     amountPaise: { type: Number, required: true, min: 1 },
     note: { type: String, trim: true, maxlength: 200 },
     status: { type: String, enum: ['recorded', 'void'], default: 'recorded', required: true, index: true },

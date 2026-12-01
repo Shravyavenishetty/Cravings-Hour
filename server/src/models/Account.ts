@@ -12,9 +12,18 @@ export interface IAccount {
 
 const accountSchema = new Schema<IAccount>(
   {
-    key: { type: String, enum: ['cash', 'upi', 'bank', 'sharing'], required: true, unique: true },
+    key: {
+      type: String,
+      enum: ['cash', 'upi', 'bank', 'sharing', 'savings', 'electricity'],
+      required: true,
+      unique: true,
+    },
     name: { type: String, required: true, trim: true },
-    type: { type: String, enum: ['cash', 'upi', 'bank', 'sharing'], required: true },
+    type: {
+      type: String,
+      enum: ['cash', 'upi', 'bank', 'sharing', 'savings', 'electricity'],
+      required: true,
+    },
     openingBalancePaise: { type: Number, required: true, min: 0, default: 0 },
   },
   {

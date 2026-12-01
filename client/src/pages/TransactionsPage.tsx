@@ -6,7 +6,12 @@ import { Modal } from '../components/Modal';
 import { Badge, Button, Card, EmptyState, Field, PageHeader, inputClass } from '../components/ui';
 import { ApiError, api, jsonBody } from '../lib/api';
 import { formatCurrency, formatDate, toDateInputValue } from '../lib/format';
-import type { Transaction, TransactionType, TransactionsResponse } from '../types';
+import type {
+  DailySalesResponse,
+  Transaction,
+  TransactionType,
+  TransactionsResponse,
+} from '../types';
 
 interface PurchaseItemDraft {
   name: string;
@@ -85,6 +90,18 @@ export function TransactionsPage({
       if (to) params.set('to', to);
       return api<TransactionsResponse>(`/transactions?${params.toString()}`);
     },
+  });
+
+  const dailySalesQuery = useQuery({
+    queryKey: ['transactions', type, 'daily-sales', from, to],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      const query = params.toString();
+      return api<DailySalesResponse>(`/transactions/daily-sales${query ? `?${query}` : ''}`);
+    },
+    enabled: type === 'sale',
   });
 
   const invalidate = async () => {
@@ -167,6 +184,16 @@ export function TransactionsPage({
         : summary?.expensePaise ?? 0;
   const cashPaise = type === 'sale' ? summary?.cashInPaise ?? 0 : summary?.cashOutPaise ?? 0;
   const upiPaise = type === 'sale' ? summary?.upiInPaise ?? 0 : summary?.upiOutPaise ?? 0;
+  const dailySales = type === 'sale' ? dailySalesQuery.data?.days ?? [] : [];
+  const dailyTotals = dailySales.reduce(
+    (totals, day) => ({
+      salePaise: totals.salePaise + day.salePaise,
+      cashPaise: totals.cashPaise + day.cashPaise,
+      upiPaise: totals.upiPaise + day.upiPaise,
+      count: totals.count + day.count,
+    }),
+    { salePaise: 0, cashPaise: 0, upiPaise: 0, count: 0 },
+  );
 
   const openCreate = () => {
     setError('');
@@ -233,6 +260,61 @@ export function TransactionsPage({
           </div>
         </div>
       </Card>
+
+      {type === 'sale' && (
+        <Card className="mt-6 overflow-hidden p-0">
+          <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-100 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-ink-900">Daily sales</h2>
+              <p className="text-xs text-ink-500">Recorded sales grouped by day for the selected range.</p>
+            </div>
+            <p className="text-xs text-ink-500">{dailySales.length} day(s)</p>
+          </div>
+          {dailySalesQuery.isLoading ? (
+            <p className="p-6 text-sm text-ink-500">Loading daily sales…</p>
+          ) : dailySales.length === 0 ? (
+            <div className="p-5">
+              <EmptyState title="No daily sales" description="Recorded sales will appear here grouped by day." />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-ink-500">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Date</th>
+                    <th className="px-4 py-3 text-right font-medium">Cash</th>
+                    <th className="px-4 py-3 text-right font-medium">UPI</th>
+                    <th className="px-4 py-3 text-right font-medium">Sales</th>
+                    <th className="px-4 py-3 text-right font-medium">Entries</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {dailySales.map((day) => (
+                    <tr key={day.date} className="hover:bg-slate-50/60">
+                      <td className="whitespace-nowrap px-4 py-3 font-medium text-ink-900">
+                        {formatDate(`${day.date}T12:00:00`)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{formatCurrency(day.cashPaise)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{formatCurrency(day.upiPaise)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-ink-900">{formatCurrency(day.salePaise)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{day.count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-50 text-sm font-semibold text-ink-900">
+                  <tr>
+                    <td className="px-4 py-3">Total</td>
+                    <td className="px-4 py-3 text-right">{formatCurrency(dailyTotals.cashPaise)}</td>
+                    <td className="px-4 py-3 text-right">{formatCurrency(dailyTotals.upiPaise)}</td>
+                    <td className="px-4 py-3 text-right">{formatCurrency(dailyTotals.salePaise)}</td>
+                    <td className="px-4 py-3 text-right">{dailyTotals.count}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       <Card className="mt-6 overflow-hidden p-0">
         {transactionsQuery.isLoading ? (

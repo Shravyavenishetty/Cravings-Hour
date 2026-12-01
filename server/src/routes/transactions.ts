@@ -4,6 +4,7 @@ import { asyncHandler } from '../types/express';
 import { writeAuditLog } from '../services/audit';
 import {
   createTransaction,
+  getDailySales,
   getSummary,
   listTransactions,
   updateTransaction,
@@ -32,6 +33,14 @@ transactionsRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const query = summaryQuerySchema.parse(req.query);
     res.json(await getSummary(query.from, query.to));
+  }),
+);
+
+transactionsRouter.get(
+  '/daily-sales',
+  asyncHandler(async (req: Request, res: Response) => {
+    const query = summaryQuerySchema.parse(req.query);
+    res.json({ days: await getDailySales(query.from, query.to) });
   }),
 );
 

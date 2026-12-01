@@ -1,10 +1,16 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Modal } from '../components/Modal';
 import { Badge, Button, Card, EmptyState, Field, PageHeader, inputClass } from '../components/ui';
 import { ApiError, api } from '../lib/api';
 import { formatCurrency, formatDateTime, toDateInputValue } from '../lib/format';
-import type { CustomerOrder, MenuResponse, OrdersResponse, Product } from '../types';
+import type { CustomerOrder, ItemSalesResponse, MenuResponse, OrdersResponse, Product } from '../types';
+
+const PAGE_SIZE = 10;
+
+function formatSignedCurrency(paise: number): string {
+  return `${paise > 0 ? '+' : paise < 0 ? '−' : ''}${formatCurrency(Math.abs(paise))}`;
+}
 
 interface CartLine {
   key: string;
@@ -33,6 +39,7 @@ export function OrdersPage() {
   const [orderDate, setOrderDate] = useState(toDateInputValue(undefined));
   const [notes, setNotes] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('upi');
+  const [receivedAmount, setReceivedAmount] = useState('');
   const [orderError, setOrderError] = useState('');
   const [orderSuccess, setOrderSuccess] = useState('');
 
@@ -40,6 +47,7 @@ export function OrdersPage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [includeVoid, setIncludeVoid] = useState(false);
+  const [page, setPage] = useState(0);
 
   const [voidTarget, setVoidTarget] = useState<CustomerOrder | null>(null);
   const [voidReason, setVoidReason] = useState('');
@@ -51,9 +59,12 @@ export function OrdersPage() {
   });
 
   const ordersQuery = useQuery({
-    queryKey: ['orders', search, fromDate, toDate, includeVoid],
+    queryKey: ['orders', search, fromDate, toDate, includeVoid, page],
     queryFn: () => {
-      const params = new URLSearchParams({ limit: '50' });
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        skip: String(page * PAGE_SIZE),
+      });
       if (search.trim()) params.set('search', search.trim());
       if (fromDate) params.set('from', fromDate);
       if (toDate) params.set('to', toDate);
@@ -61,6 +72,20 @@ export function OrdersPage() {
       return api<OrdersResponse>(`/orders?${params.toString()}`);
     },
   });
+
+  const itemSalesQuery = useQuery({
+    queryKey: ['order-item-sales', fromDate, toDate],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      return api<ItemSalesResponse>(`/orders/item-sales?${params.toString()}`);
+    },
+  });
+
+  useEffect(() => {
+    setPage(0);
+  }, [search, fromDate, toDate, includeVoid]);
 
   const categories = menuQuery.data?.categories ?? [];
   const products = menuQuery.data?.products ?? [];
@@ -81,8 +106,13 @@ export function OrdersPage() {
     [cart],
   );
 
-  const effectiveCash = paymentMode === 'cash' ? cartTotalPaise / 100 : 0;
-  const effectiveUpi = paymentMode === 'upi' ? cartTotalPaise / 100 : 0;
+  const receivedPaise =
+    receivedAmount.trim() === ''
+      ? cartTotalPaise
+      : Math.max(0, Math.round((Number(receivedAmount) || 0) * 100));
+  const roundOffPaise = receivedPaise - cartTotalPaise;
+  const effectiveCash = paymentMode === 'cash' ? receivedPaise / 100 : 0;
+  const effectiveUpi = paymentMode === 'upi' ? receivedPaise / 100 : 0;
 
   const addLineToCart = (
     product: Product,
@@ -125,6 +155,30 @@ export function OrdersPage() {
     });
   };
 
+  const getSimpleProductQuantity = (product: Product) => {
+    const variant = product.variants[0];
+    if (!variant) return 0;
+    const key = `${product._id}::${variant.name}::`;
+    return cart.find((line) => line.key === key)?.quantity ?? 0;
+  };
+
+  const changeSimpleProductQuantity = (product: Product, delta: number) => {
+    const variant = product.variants[0];
+    if (!variant) return;
+    const key = `${product._id}::${variant.name}::`;
+    if (delta > 0) {
+      addLineToCart(product, variant.name, [], delta);
+      return;
+    }
+    setCart((prev) =>
+      prev
+        .map((line) =>
+          line.key === key ? { ...line, quantity: line.quantity + delta } : line,
+        )
+        .filter((line) => line.quantity > 0),
+    );
+  };
+
   const handleProductClick = (product: Product) => {
     setOrderError('');
     setOrderSuccess('');
@@ -162,7 +216,12 @@ export function OrdersPage() {
       setCustomerName('');
       setCustomerPhone('');
       setNotes('');
-      setOrderSuccess(`Recorded ${data.order.orderNumber} (${formatCurrency(data.order.totalPaise)})`);
+      setReceivedAmount('');
+      const orderRoundOff = data.order.roundOffPaise ?? 0;
+      setOrderSuccess(
+        `Recorded ${data.order.orderNumber} (${formatCurrency(data.order.totalPaise)})` +
+          (orderRoundOff === 0 ? '' : ` • Round-off ${formatSignedCurrency(orderRoundOff)}`),
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['orders'] }),
         queryClient.invalidateQueries({ queryKey: ['transactions'] }),
@@ -211,6 +270,9 @@ export function OrdersPage() {
 
   const orders = ordersQuery.data?.orders ?? [];
   const summary = ordersQuery.data?.summary;
+  const totalOrders = ordersQuery.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
+  const itemSales = itemSalesQuery.data;
 
   return (
     <>
@@ -260,12 +322,12 @@ export function OrdersPage() {
                   minPrice === maxPrice
                     ? formatCurrency(minPrice)
                     : `${formatCurrency(minPrice)} – ${formatCurrency(maxPrice)}`;
+                const isSimple = product.variants.length === 1 && product.toppings.length === 0;
+                const quantityInCart = isSimple ? getSimpleProductQuantity(product) : 0;
 
                 return (
-                  <button
+                  <div
                     key={product._id}
-                    type="button"
-                    onClick={() => handleProductClick(product)}
                     className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-brand-400 hover:bg-brand-50/40"
                   >
                     <div>
@@ -281,13 +343,37 @@ export function OrdersPage() {
                         </p>
                       )}
                     </div>
-                    <div className="mt-3 flex items-center justify-between">
+                    <div className="mt-3 flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-brand-800">{priceLabel}</span>
-                      <span className="rounded-md bg-brand-100 px-2 py-0.5 text-xs font-semibold text-brand-800">
-                        + Add
-                      </span>
+                      {isSimple && quantityInCart > 0 ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => changeSimpleProductQuantity(product, -1)}
+                            className="h-7 w-7 rounded-md border border-slate-300 text-sm font-semibold hover:bg-slate-100"
+                          >
+                            -
+                          </button>
+                          <span className="w-6 text-center text-xs font-semibold">{quantityInCart}</span>
+                          <button
+                            type="button"
+                            onClick={() => changeSimpleProductQuantity(product, 1)}
+                            className="h-7 w-7 rounded-md border border-slate-300 text-sm font-semibold hover:bg-slate-100"
+                          >
+                            +
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleProductClick(product)}
+                          className="rounded-md bg-brand-100 px-2.5 py-1 text-xs font-semibold text-brand-800 hover:bg-brand-200"
+                        >
+                          + Add
+                        </button>
+                      )}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -367,7 +453,7 @@ export function OrdersPage() {
             )}
 
             <div className="flex items-center justify-between border-t border-slate-200 pt-3">
-              <span className="text-sm font-semibold text-ink-700">Order Total</span>
+              <span className="text-sm font-semibold text-ink-700">Items total</span>
               <span className="text-xl font-bold text-ink-900">{formatCurrency(cartTotalPaise)}</span>
             </div>
 
@@ -420,6 +506,37 @@ export function OrdersPage() {
               </div>
             </div>
 
+            <Field label="Amount received (₹)">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className={inputClass}
+                value={receivedAmount === '' ? (cartTotalPaise / 100).toFixed(2) : receivedAmount}
+                onChange={(event) => setReceivedAmount(event.target.value)}
+                required
+              />
+            </Field>
+
+            {roundOffPaise !== 0 && (
+              <div className="space-y-1 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                <div className="flex items-center justify-between text-ink-600">
+                  <span>Items total</span>
+                  <span>{formatCurrency(cartTotalPaise)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-600">Round-off</span>
+                  <span className={roundOffPaise > 0 ? 'font-semibold text-brand-800' : 'font-semibold text-red-700'}>
+                    {formatSignedCurrency(roundOffPaise)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between font-semibold text-ink-900">
+                  <span>Total received</span>
+                  <span>{formatCurrency(receivedPaise)}</span>
+                </div>
+              </div>
+            )}
+
             <Field label="Notes (optional)">
               <input
                 className={inputClass}
@@ -443,11 +560,11 @@ export function OrdersPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={cart.length === 0 || createOrderMutation.isPending}
+              disabled={cart.length === 0 || receivedPaise <= 0 || createOrderMutation.isPending}
             >
               {createOrderMutation.isPending
                 ? 'Recording…'
-                : `Record Order • ${formatCurrency(cartTotalPaise)}`}
+                : `Record Order • ${formatCurrency(receivedPaise)}`}
             </Button>
           </form>
         </Card>
@@ -462,6 +579,11 @@ export function OrdersPage() {
           <Card>
             <p className="text-xs font-medium uppercase tracking-wide text-ink-500">Total Sales</p>
             <p className="mt-1 text-2xl font-bold text-ink-900">{formatCurrency(summary.totalPaise)}</p>
+            {(summary.roundOffPaise ?? 0) !== 0 && (
+              <p className="mt-1 text-xs text-ink-500">
+                {formatSignedCurrency(summary.roundOffPaise ?? 0)} round-off
+              </p>
+            )}
           </Card>
           <Card>
             <p className="text-xs font-medium uppercase tracking-wide text-ink-500">Cash</p>
@@ -514,6 +636,68 @@ export function OrdersPage() {
         </div>
       </Card>
 
+      <Card className="mb-5">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-ink-900">Best sellers</h2>
+            <p className="text-xs text-ink-500">
+              Units sold per item and size for the selected date range.
+            </p>
+          </div>
+          {itemSales && itemSales.products.length > 0 && (
+            <p className="text-sm text-ink-600">
+              <span className="font-semibold text-ink-900">{itemSales.totalQuantity}</span> items ·{' '}
+              {formatCurrency(itemSales.totalRevenuePaise)}
+            </p>
+          )}
+        </div>
+        {!itemSales || itemSales.products.length === 0 ? (
+          <EmptyState
+            title="No item sales yet"
+            description="Record orders to see your best-selling items and sizes."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-ink-500">
+                <tr>
+                  <th className="px-3 py-2 font-medium">#</th>
+                  <th className="px-3 py-2 font-medium">Item</th>
+                  <th className="px-3 py-2 font-medium">Sizes sold</th>
+                  <th className="px-3 py-2 text-right font-medium">Qty sold</th>
+                  <th className="px-3 py-2 text-right font-medium">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {itemSales.products.map((product, index) => (
+                  <tr key={product.productName} className="hover:bg-slate-50/60">
+                    <td className="px-3 py-2 text-ink-500">{index + 1}</td>
+                    <td className="px-3 py-2 font-medium text-ink-900">{product.productName}</td>
+                    <td className="px-3 py-2 text-xs text-ink-700">
+                      {product.variants.map((variant) => (
+                        <span
+                          key={variant.variantName}
+                          className="mr-2 mb-1 inline-block whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5"
+                        >
+                          {variant.variantName}:{' '}
+                          <span className="font-semibold">{variant.quantity}</span>
+                        </span>
+                      ))}
+                    </td>
+                    <td className="px-3 py-2 text-right font-semibold text-ink-900">
+                      {product.totalQuantity}
+                    </td>
+                    <td className="px-3 py-2 text-right text-ink-700">
+                      {formatCurrency(product.totalRevenuePaise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
       <Card className="overflow-hidden p-0">
         {orders.length === 0 ? (
           <div className="p-5">
@@ -527,7 +711,7 @@ export function OrdersPage() {
             <table className="w-full min-w-[840px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-ink-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Order ID</th>
                   <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Items</th>
                   <th className="px-4 py-3 font-medium">Payment</th>
@@ -540,7 +724,7 @@ export function OrdersPage() {
                 {orders.map((order) => (
                   <tr key={order._id} className="align-top">
                     <td className="whitespace-nowrap px-4 py-3">
-                      <p className="font-semibold text-ink-900">{order.orderNumber}</p>
+                      <p className="font-mono text-xs font-semibold text-ink-900">{order.orderNumber}</p>
                       <p className="text-xs text-ink-500">{formatDateTime(order.createdAt)}</p>
                     </td>
                     <td className="px-4 py-3">
@@ -565,6 +749,15 @@ export function OrdersPage() {
                             )}
                           </li>
                         ))}
+                        {(order.roundOffPaise ?? 0) !== 0 && (
+                          <li
+                            className={`font-medium ${
+                              (order.roundOffPaise ?? 0) > 0 ? 'text-brand-800' : 'text-red-700'
+                            }`}
+                          >
+                            Round-off {formatSignedCurrency(order.roundOffPaise ?? 0)}
+                          </li>
+                        )}
                       </ul>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-700">
@@ -572,7 +765,16 @@ export function OrdersPage() {
                       {order.upiPaise > 0 && <p>UPI: {formatCurrency(order.upiPaise)}</p>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 font-semibold text-ink-900">
-                      {formatCurrency(order.totalPaise)}
+                      <p>{formatCurrency(order.totalPaise)}</p>
+                      {(order.roundOffPaise ?? 0) !== 0 && (
+                        <p className="text-xs font-normal text-ink-500">
+                          Items{' '}
+                          {formatCurrency(
+                            order.itemsTotalPaise ??
+                              order.totalPaise - (order.roundOffPaise ?? 0),
+                          )}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <Badge tone={order.status === 'recorded' ? 'green' : 'red'}>
@@ -598,6 +800,35 @@ export function OrdersPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {totalOrders > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm">
+            <p className="text-ink-500">
+              Showing {Math.min(page * PAGE_SIZE + 1, totalOrders)}–
+              {Math.min((page + 1) * PAGE_SIZE, totalOrders)} of {totalOrders} orders
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                className="px-2.5 py-1 text-xs"
+                onClick={() => setPage((current) => Math.max(0, current - 1))}
+                disabled={page === 0}
+              >
+                Previous
+              </Button>
+              <span className="text-xs text-ink-500">
+                Page {page + 1} / {pageCount}
+              </span>
+              <Button
+                variant="secondary"
+                className="px-2.5 py-1 text-xs"
+                onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+                disabled={page >= pageCount - 1}
+              >
+                Next
+              </Button>
+            </div>
           </div>
         )}
       </Card>
@@ -670,14 +901,32 @@ export function OrdersPage() {
             )}
 
             <Field label="Quantity">
-              <input
-                type="number"
-                min="1"
-                max="100"
-                className={inputClass}
-                value={chosenQty}
-                onChange={(event) => setChosenQty(Math.max(1, Number(event.target.value) || 1))}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                {[1, 2, 3, 4, 5].map((quantity) => (
+                  <button
+                    key={quantity}
+                    type="button"
+                    onClick={() => setChosenQty(quantity)}
+                    className={`h-9 w-9 rounded-lg border text-sm font-semibold transition ${
+                      chosenQty === quantity
+                        ? 'border-brand-700 bg-brand-100 text-brand-800'
+                        : 'border-slate-300 bg-white text-ink-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {quantity}
+                  </button>
+                ))}
+                <div className="w-24">
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    className={inputClass}
+                    value={chosenQty}
+                    onChange={(event) => setChosenQty(Math.max(1, Number(event.target.value) || 1))}
+                  />
+                </div>
+              </div>
             </Field>
 
             <div className="flex justify-end gap-2">

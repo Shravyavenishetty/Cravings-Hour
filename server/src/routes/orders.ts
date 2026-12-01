@@ -3,13 +3,27 @@ import { validateBody } from '../middleware/validate';
 import { writeAuditLog } from '../services/audit';
 import {
   createCustomerOrder,
+  getItemSales,
   listCustomerOrders,
   voidCustomerOrder,
 } from '../services/orders';
 import { asyncHandler } from '../types/express';
-import { createOrderSchema, orderQuerySchema, voidOrderSchema } from '../validators/menu';
+import {
+  createOrderSchema,
+  itemSalesQuerySchema,
+  orderQuerySchema,
+  voidOrderSchema,
+} from '../validators/menu';
 
 export const ordersRouter = Router();
+
+ordersRouter.get(
+  '/item-sales',
+  asyncHandler(async (req: Request, res: Response) => {
+    const query = itemSalesQuerySchema.parse(req.query);
+    res.json(await getItemSales(query));
+  }),
+);
 
 ordersRouter.get(
   '/',

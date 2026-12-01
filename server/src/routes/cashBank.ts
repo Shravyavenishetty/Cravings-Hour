@@ -11,8 +11,8 @@ import {
 import { writeAuditLog } from '../services/audit';
 import { badRequest } from '../utils/errors';
 import {
-  accountKeys,
   movementQuerySchema,
+  openingBalanceAccountKeys,
   openingBalanceSchema,
   transferSchema,
   voidTransferSchema,
@@ -32,12 +32,12 @@ cashBankRouter.patch(
   validateBody(openingBalanceSchema),
   asyncHandler(async (req: Request, res: Response) => {
     const key = String(req.params.key);
-    if (!accountKeys.includes(key as (typeof accountKeys)[number])) {
+    if (!openingBalanceAccountKeys.includes(key as (typeof openingBalanceAccountKeys)[number])) {
       throw badRequest('Opening balance can only be updated for cash, upi, or bank accounts');
     }
 
     const { before, after } = await updateOpeningBalance(
-      key as (typeof accountKeys)[number],
+      key as (typeof openingBalanceAccountKeys)[number],
       req.body.amount,
     );
 

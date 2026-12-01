@@ -8,6 +8,7 @@ import {
   Transfer,
   type ITransfer,
   type AccountKey,
+  type CashBankAccountKey,
   type TransferAccountKey,
 } from '../models/Transfer';
 import { badRequest, conflict, notFound } from '../utils/errors';
@@ -55,12 +56,21 @@ export const accountLabels: Record<AccountKey, string> = {
   upi: 'Bank account (UPI)',
   bank: 'Bank account',
   sharing: 'Sharing fund',
+  savings: 'Stall savings',
+  electricity: 'Electricity savings',
 };
 
 const defaultAccounts = [
   { key: 'cash' as const, name: 'Stall Cash', type: 'cash' as const, openingBalancePaise: 0 },
   { key: 'bank' as const, name: 'Bank Account', type: 'bank' as const, openingBalancePaise: 0 },
   { key: 'sharing' as const, name: 'Sharing Fund', type: 'sharing' as const, openingBalancePaise: 0 },
+  { key: 'savings' as const, name: 'Stall Savings', type: 'savings' as const, openingBalancePaise: 0 },
+  {
+    key: 'electricity' as const,
+    name: 'Electricity Savings',
+    type: 'electricity' as const,
+    openingBalancePaise: 0,
+  },
 ];
 
 function normalizeAccountKey(key: AccountKey): AccountKey {
@@ -86,17 +96,16 @@ export async function ensureAccounts(session?: ClientSession): Promise<void> {
 }
 
 export async function getLedger(session?: ClientSession, asOf?: Date) {
-  const options = session ? { session } : {};
   const dateFilter = asOf ? { date: { $lte: asOf } } : {};
 
   const [accounts, transactions, transfers, setAsides, advances, distributions] =
     await Promise.all([
-      Account.find({}).sort({ key: 1 }).lean(options),
-      Transaction.find(dateFilter).lean(options),
-      Transfer.find(dateFilter).lean(options),
-      SetAside.find(dateFilter).lean(options),
-      Advance.find(dateFilter).lean(options),
-      Distribution.find(dateFilter).lean(options),
+      Account.find({}).sort({ key: 1 }).session(session ?? null).lean(),
+      Transaction.find(dateFilter).session(session ?? null).lean(),
+      Transfer.find(dateFilter).session(session ?? null).lean(),
+      SetAside.find(dateFilter).session(session ?? null).lean(),
+      Advance.find(dateFilter).session(session ?? null).lean(),
+      Distribution.find(dateFilter).session(session ?? null).lean(),
     ]);
 
   return { accounts, transactions, transfers, setAsides, advances, distributions };
@@ -110,7 +119,14 @@ export function computeBalances(
   advances: BalanceAdvance[] = [],
   distributions: BalanceDistribution[] = [],
 ): BalanceMap {
-  const balances: BalanceMap = { cash: 0, upi: 0, bank: 0, sharing: 0 };
+  const balances: BalanceMap = {
+    cash: 0,
+    upi: 0,
+    bank: 0,
+    sharing: 0,
+    savings: 0,
+    electricity: 0,
+  };
 
   for (const account of accounts) {
     balances[normalizeAccountKey(account.key)] += account.openingBalancePaise;
@@ -290,8 +306,8 @@ export async function updateOpeningBalance(
 
 export interface CreateTransferInput {
   date: Date;
-  from: TransferAccountKey;
-  to: TransferAccountKey;
+  from: CashBankAccountKey;
+  to: CashBankAccountKey;
   amount: number;
   note?: string;
 }

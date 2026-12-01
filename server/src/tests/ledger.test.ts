@@ -27,11 +27,11 @@ test('sales credit cash and UPI while expenses debit them', () => {
     [],
   );
 
-  assert.deepEqual(balances, { cash: 12_000, upi: 0, bank: 6_500, sharing: 0 });
+  assert.deepEqual(balances, { cash: 12_000, upi: 0, bank: 6_500, sharing: 0, savings: 0, electricity: 0 });
 });
 
 test('transfers move funds and can be reversed', () => {
-  const balances: BalanceMap = { cash: 10_000, upi: 0, bank: 0, sharing: 0 };
+  const balances: BalanceMap = { cash: 10_000, upi: 0, bank: 0, sharing: 0, savings: 0, electricity: 0 };
   const transfer = {
     fromAccount: 'cash' as const,
     toAccount: 'bank' as const,
@@ -40,10 +40,57 @@ test('transfers move funds and can be reversed', () => {
   };
 
   applyTransferToBalances(balances, transfer);
-  assert.deepEqual(balances, { cash: 6_000, upi: 0, bank: 4_000, sharing: 0 });
+  assert.deepEqual(balances, { cash: 6_000, upi: 0, bank: 4_000, sharing: 0, savings: 0, electricity: 0 });
 
   applyTransferToBalances(balances, transfer, true);
-  assert.deepEqual(balances, { cash: 10_000, upi: 0, bank: 0, sharing: 0 });
+  assert.deepEqual(balances, { cash: 10_000, upi: 0, bank: 0, sharing: 0, savings: 0, electricity: 0 });
+});
+
+test('savings and electricity buckets are funded from cash and can be withdrawn', () => {
+  const balances: BalanceMap = {
+    cash: 20_000,
+    upi: 0,
+    bank: 0,
+    sharing: 0,
+    savings: 0,
+    electricity: 0,
+  };
+
+  applyTransferToBalances(balances, {
+    fromAccount: 'cash',
+    toAccount: 'savings',
+    amountPaise: 5_000,
+    status: 'recorded',
+  });
+  applyTransferToBalances(balances, {
+    fromAccount: 'cash',
+    toAccount: 'electricity',
+    amountPaise: 3_000,
+    status: 'recorded',
+  });
+  assert.deepEqual(balances, {
+    cash: 12_000,
+    upi: 0,
+    bank: 0,
+    sharing: 0,
+    savings: 5_000,
+    electricity: 3_000,
+  });
+
+  applyTransferToBalances(balances, {
+    fromAccount: 'electricity',
+    toAccount: 'bank',
+    amountPaise: 3_000,
+    status: 'recorded',
+  });
+  assert.deepEqual(balances, {
+    cash: 12_000,
+    upi: 0,
+    bank: 3_000,
+    sharing: 0,
+    savings: 5_000,
+    electricity: 0,
+  });
 });
 
 test('transaction summary ignores void records', () => {
@@ -83,7 +130,7 @@ test('transaction summary ignores void records', () => {
 });
 
 test('set-asides move money from cash into the sharing fund and can be reversed', () => {
-  const balances: BalanceMap = { cash: 10_000, upi: 0, bank: 0, sharing: 0 };
+  const balances: BalanceMap = { cash: 10_000, upi: 0, bank: 0, sharing: 0, savings: 0, electricity: 0 };
   const setAside = {
     sourceAccount: 'cash' as const,
     amountPaise: 4_000,
@@ -91,10 +138,10 @@ test('set-asides move money from cash into the sharing fund and can be reversed'
   };
 
   applySetAsideToBalances(balances, setAside);
-  assert.deepEqual(balances, { cash: 6_000, upi: 0, bank: 0, sharing: 4_000 });
+  assert.deepEqual(balances, { cash: 6_000, upi: 0, bank: 0, sharing: 4_000, savings: 0, electricity: 0 });
 
   applySetAsideToBalances(balances, setAside, true);
-  assert.deepEqual(balances, { cash: 10_000, upi: 0, bank: 0, sharing: 0 });
+  assert.deepEqual(balances, { cash: 10_000, upi: 0, bank: 0, sharing: 0, savings: 0, electricity: 0 });
 });
 
 test('advances and confirmed distributions debit sharing while drafts do not', () => {
@@ -117,7 +164,7 @@ test('advances and confirmed distributions debit sharing while drafts do not', (
     ],
   );
 
-  assert.deepEqual(balances, { cash: 2_000, upi: 0, bank: 3_000, sharing: 6_000 });
+  assert.deepEqual(balances, { cash: 2_000, upi: 0, bank: 3_000, sharing: 6_000, savings: 0, electricity: 0 });
 
   const distribution = {
     payoutAccount: 'bank' as const,
@@ -126,5 +173,5 @@ test('advances and confirmed distributions debit sharing while drafts do not', (
   };
   applyDistributionToBalances(balances, distribution, true);
   applyAdvanceToBalances(balances, { amountPaise: 1_500, status: 'recorded' }, true);
-  assert.deepEqual(balances, { cash: 2_000, upi: 0, bank: 500, sharing: 10_000 });
+  assert.deepEqual(balances, { cash: 2_000, upi: 0, bank: 500, sharing: 10_000, savings: 0, electricity: 0 });
 });

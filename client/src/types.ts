@@ -128,8 +128,21 @@ export interface TransactionsResponse {
   summary: TransactionSummary;
 }
 
+export interface DailySalesBucket {
+  date: string;
+  salePaise: number;
+  cashPaise: number;
+  upiPaise: number;
+  count: number;
+}
+
+export interface DailySalesResponse {
+  days: DailySalesBucket[];
+}
+
 export type TransferAccountKey = 'cash' | 'upi' | 'bank';
-export type AccountKey = TransferAccountKey | 'sharing';
+export type CashBankAccountKey = TransferAccountKey | 'savings' | 'electricity';
+export type AccountKey = CashBankAccountKey | 'sharing';
 
 export interface CashBankAccount {
   key: AccountKey;
@@ -142,8 +155,8 @@ export interface CashBankAccount {
 export interface Transfer {
   _id: string;
   date: string;
-  fromAccount: TransferAccountKey;
-  toAccount: TransferAccountKey;
+  fromAccount: CashBankAccountKey;
+  toAccount: CashBankAccountKey;
   amountPaise: number;
   note?: string;
   status: 'recorded' | 'void';
@@ -485,6 +498,8 @@ export interface CustomerOrder {
   customerName?: string;
   customerPhone?: string;
   items: OrderItem[];
+  itemsTotalPaise?: number;
+  roundOffPaise?: number;
   totalPaise: number;
   cashPaise: number;
   upiPaise: number;
@@ -504,10 +519,31 @@ export interface OrdersResponse {
   total: number;
   summary: {
     totalPaise: number;
+    itemsTotalPaise?: number;
+    roundOffPaise?: number;
     cashPaise: number;
     upiPaise: number;
     count: number;
   };
   skip: number;
   limit: number;
+}
+
+export interface ItemSaleVariant {
+  variantName: string;
+  quantity: number;
+  revenuePaise: number;
+}
+
+export interface ItemSaleProduct {
+  productName: string;
+  totalQuantity: number;
+  totalRevenuePaise: number;
+  variants: ItemSaleVariant[];
+}
+
+export interface ItemSalesResponse {
+  products: ItemSaleProduct[];
+  totalQuantity: number;
+  totalRevenuePaise: number;
 }

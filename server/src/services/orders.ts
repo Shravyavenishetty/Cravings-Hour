@@ -22,6 +22,18 @@ export interface CreateOrderInput {
   notes?: string;
 }
 
+export function resolveOrderTotals(
+  itemsTotalPaise: number,
+  cashPaise: number,
+  upiPaise: number,
+): { totalPaise: number; roundOffPaise: number } {
+  const totalPaise = cashPaise + upiPaise;
+  if (totalPaise <= 0) {
+    throw badRequest('Amount received must be greater than zero');
+  }
+  return { totalPaise, roundOffPaise: totalPaise - itemsTotalPaise };
+}
+
 async function generateOrderNumber(date: Date): Promise<string> {
   const dayPrefix = date.toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `CH-${dayPrefix}-`;
@@ -48,7 +60,7 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
   const categoryMap = new Map(categories.map((cat) => [String(cat._id), cat.name]));
 
   const orderItems: IOrderItem[] = [];
-  let totalPaise = 0;
+  let itemsTotalPaise = 0;
 
   for (const item of input.items) {
     const product = productMap.get(item.productId);
@@ -74,7 +86,7 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
     const toppingsTotal = chosenToppings.reduce((sum, topping) => sum + topping.pricePaise, 0);
     const unitWithToppings = variant.pricePaise + toppingsTotal;
     const lineTotalPaise = unitWithToppings * item.quantity;
-    totalPaise += lineTotalPaise;
+    itemsTotalPaise += lineTotalPaise;
 
     orderItems.push({
       productId: product._id,
@@ -90,17 +102,17 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
 
   const cashPaise = toPaise(input.cashAmount, 'Cash amount');
   const upiPaise = toPaise(input.upiAmount, 'UPI amount');
-  if (cashPaise + upiPaise !== totalPaise) {
-    throw badRequest(
-      `Cash + UPI (${((cashPaise + upiPaise) / 100).toFixed(2)}) must equal order total (${(totalPaise / 100).toFixed(2)})`,
-    );
-  }
+  const { totalPaise, roundOffPaise } = resolveOrderTotals(itemsTotalPaise, cashPaise, upiPaise);
 
   const orderNumber = await generateOrderNumber(input.date);
   const summaryLabel = orderItems
     .map((item) => `${item.quantity}x ${item.productName}${item.variantName !== 'Regular' ? ` (${item.variantName})` : ''}`)
     .join(', ')
-    .slice(0, 180);
+    .slice(0, 160);
+  const roundOffLabel =
+    roundOffPaise === 0
+      ? ''
+      : ` • Round-off ${roundOffPaise > 0 ? '+' : '-'}₹${(Math.abs(roundOffPaise) / 100).toFixed(2)}`;
 
   const transaction = await createTransaction(
     {
@@ -110,7 +122,7 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
       cashAmount: cashPaise / 100,
       upiAmount: upiPaise / 100,
       category: 'Customer Order',
-      description: `${orderNumber}${input.customerName ? ` • ${input.customerName.trim()}` : ''}: ${summaryLabel}`.slice(0, 200),
+      description: `${orderNumber}${input.customerName ? ` • ${input.customerName.trim()}` : ''}: ${summaryLabel}${roundOffLabel}`.slice(0, 200),
     },
     actor,
   );
@@ -122,6 +134,8 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
       customerName: input.customerName?.trim() || undefined,
       customerPhone: input.customerPhone?.trim() || undefined,
       items: orderItems,
+      itemsTotalPaise,
+      roundOffPaise,
       totalPaise,
       cashPaise,
       upiPaise,
@@ -147,11 +161,8 @@ export async function listCustomerOrders(query: {
   limit: number;
   skip: number;
 }) {
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = { ...buildDateRange(query.from, query.to) };
   if (query.includeVoid !== 'true') filter.status = 'recorded';
-
-  const range = buildDateRange(query.from, query.to);
-  if (range) filter.date = range;
 
   if (query.search) {
     const escaped = query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -170,6 +181,8 @@ export async function listCustomerOrders(query: {
   const recordedFilter = { ...filter, status: 'recorded' };
   const totalsAgg = await CustomerOrder.aggregate<{
     totalPaise: number;
+    itemsTotalPaise: number;
+    roundOffPaise: number;
     cashPaise: number;
     upiPaise: number;
     count: number;
@@ -179,6 +192,8 @@ export async function listCustomerOrders(query: {
       $group: {
         _id: null,
         totalPaise: { $sum: '$totalPaise' },
+        itemsTotalPaise: { $sum: '$itemsTotalPaise' },
+        roundOffPaise: { $sum: '$roundOffPaise' },
         cashPaise: { $sum: '$cashPaise' },
         upiPaise: { $sum: '$upiPaise' },
         count: { $sum: 1 },
@@ -186,9 +201,90 @@ export async function listCustomerOrders(query: {
     },
   ]);
 
-  const summary = totalsAgg[0] ?? { totalPaise: 0, cashPaise: 0, upiPaise: 0, count: 0 };
+  const summary = totalsAgg[0] ?? {
+    totalPaise: 0,
+    itemsTotalPaise: 0,
+    roundOffPaise: 0,
+    cashPaise: 0,
+    upiPaise: 0,
+    count: 0,
+  };
 
   return { orders, total, summary, skip: query.skip, limit: query.limit };
+}
+
+export interface ItemSaleVariant {
+  variantName: string;
+  quantity: number;
+  revenuePaise: number;
+}
+
+export interface ItemSaleProduct {
+  productName: string;
+  totalQuantity: number;
+  totalRevenuePaise: number;
+  variants: ItemSaleVariant[];
+}
+
+export interface ItemSalesResult {
+  products: ItemSaleProduct[];
+  totalQuantity: number;
+  totalRevenuePaise: number;
+}
+
+export async function getItemSales(query: { from?: Date; to?: Date }): Promise<ItemSalesResult> {
+  const filter = { ...buildDateRange(query.from, query.to), status: 'recorded' };
+
+  const rows = await CustomerOrder.aggregate<{
+    _id: { productName: string; variantName: string };
+    quantity: number;
+    revenuePaise: number;
+  }>([
+    { $match: filter },
+    { $unwind: '$items' },
+    {
+      $group: {
+        _id: { productName: '$items.productName', variantName: '$items.variantName' },
+        quantity: { $sum: '$items.quantity' },
+        revenuePaise: { $sum: '$items.lineTotalPaise' },
+      },
+    },
+  ]);
+
+  const products = new Map<string, ItemSaleProduct>();
+  for (const row of rows) {
+    const product = products.get(row._id.productName) ?? {
+      productName: row._id.productName,
+      totalQuantity: 0,
+      totalRevenuePaise: 0,
+      variants: [],
+    };
+    product.totalQuantity += row.quantity;
+    product.totalRevenuePaise += row.revenuePaise;
+    product.variants.push({
+      variantName: row._id.variantName,
+      quantity: row.quantity,
+      revenuePaise: row.revenuePaise,
+    });
+    products.set(row._id.productName, product);
+  }
+
+  const list = [...products.values()].map((product) => ({
+    ...product,
+    variants: product.variants.sort((left, right) => right.quantity - left.quantity),
+  }));
+  list.sort(
+    (left, right) =>
+      right.totalQuantity - left.totalQuantity ||
+      right.totalRevenuePaise - left.totalRevenuePaise ||
+      left.productName.localeCompare(right.productName),
+  );
+
+  return {
+    products: list,
+    totalQuantity: list.reduce((sum, product) => sum + product.totalQuantity, 0),
+    totalRevenuePaise: list.reduce((sum, product) => sum + product.totalRevenuePaise, 0),
+  };
 }
 
 export async function voidCustomerOrder(orderId: string, reason: string, actor: LedgerActor) {

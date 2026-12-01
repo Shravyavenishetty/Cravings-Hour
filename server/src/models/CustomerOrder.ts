@@ -22,6 +22,8 @@ export interface ICustomerOrder {
   customerName?: string;
   customerPhone?: string;
   items: IOrderItem[];
+  itemsTotalPaise: number;
+  roundOffPaise: number;
   totalPaise: number;
   cashPaise: number;
   upiPaise: number;
@@ -73,6 +75,8 @@ const customerOrderSchema = new Schema<ICustomerOrder>(
         message: 'Order must contain at least one item',
       },
     },
+    itemsTotalPaise: { type: Number, default: 0, min: 0 },
+    roundOffPaise: { type: Number, default: 0 },
     totalPaise: { type: Number, required: true, min: 1 },
     cashPaise: { type: Number, required: true, min: 0 },
     upiPaise: { type: Number, required: true, min: 0 },

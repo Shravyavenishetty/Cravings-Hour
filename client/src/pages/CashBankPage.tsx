@@ -6,19 +6,23 @@ import { Modal } from '../components/Modal';
 import { Badge, Button, Card, EmptyState, Field, PageHeader, inputClass } from '../components/ui';
 import { ApiError, api, jsonBody } from '../lib/api';
 import { formatCurrency, formatDate, toDateInputValue } from '../lib/format';
-import type { CashBankAccount, Movement, MovementsResponse, TransferAccountKey } from '../types';
+import type { CashBankAccount, CashBankAccountKey, Movement, MovementsResponse } from '../types';
 
 interface TransferFormValues {
   date: string;
-  from: TransferAccountKey;
-  to: TransferAccountKey;
+  from: CashBankAccountKey;
+  to: CashBankAccountKey;
   amount: string;
   note: string;
 }
 
-const transferAccountLabels: Record<'cash' | 'bank', string> = {
+const transferAccountKeys = ['cash', 'bank', 'savings', 'electricity'] as const;
+
+const transferAccountLabels: Record<(typeof transferAccountKeys)[number], string> = {
   cash: 'Stall cash',
   bank: 'Bank account (incl. UPI)',
+  savings: 'Stall savings',
+  electricity: 'Electricity savings',
 };
 
 function initialTransferValues(): TransferFormValues {
@@ -129,7 +133,7 @@ export function CashBankPage() {
   const accounts = accountsQuery.data?.accounts ?? [];
   const movements = movementsQuery.data?.movements ?? [];
   const totalPaise = accounts
-    .filter((account) => account.key !== 'sharing')
+    .filter((account) => account.key === 'cash' || account.key === 'bank')
     .reduce((sum, account) => sum + account.balancePaise, 0);
 
   return (
@@ -155,7 +159,7 @@ export function CashBankPage() {
             <p className="mt-2 text-2xl font-bold text-ink-900">{formatCurrency(account.balancePaise)}</p>
             <div className="mt-1 flex items-center justify-between gap-2">
               <p className="text-xs text-ink-500">Opening {formatCurrency(account.openingBalancePaise)}</p>
-              {account.key !== 'sharing' && (
+              {(account.key === 'cash' || account.key === 'bank') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -364,15 +368,15 @@ function TransferForm({
           <input className={inputClass} type="number" min="0.01" step="0.01" value={values.amount} onChange={(event) => set('amount', event.target.value)} required />
         </Field>
         <Field label="From account">
-          <select className={inputClass} value={values.from} onChange={(event) => set('from', event.target.value as TransferAccountKey)} required>
-            {(['cash', 'bank'] as const).map((key) => (
+          <select className={inputClass} value={values.from} onChange={(event) => set('from', event.target.value as CashBankAccountKey)} required>
+            {transferAccountKeys.map((key) => (
               <option key={key} value={key}>{transferAccountLabels[key]}</option>
             ))}
           </select>
         </Field>
         <Field label="To account">
-          <select className={inputClass} value={values.to} onChange={(event) => set('to', event.target.value as TransferAccountKey)} required>
-            {(['cash', 'bank'] as const).map((key) => (
+          <select className={inputClass} value={values.to} onChange={(event) => set('to', event.target.value as CashBankAccountKey)} required>
+            {transferAccountKeys.map((key) => (
               <option key={key} value={key}>{transferAccountLabels[key]}</option>
             ))}
           </select>

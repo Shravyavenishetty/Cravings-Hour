@@ -104,6 +104,8 @@ export function DashboardPage() {
             { label: "Today's net", value: summary?.netPaise },
             { label: 'Stall cash', value: accountBalance('cash') },
             { label: 'Bank account (incl. UPI)', value: accountBalance('bank') },
+            { label: 'Stall savings', value: accountBalance('savings') },
+            { label: 'Electricity savings', value: accountBalance('electricity') },
             { label: 'Reserved sharing', value: sharingQuery.data?.sharingBalancePaise },
             { label: 'Entries today', value: summary?.count, count: true },
           ].map((metric) => (

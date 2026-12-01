@@ -1,4 +1,5 @@
 import mongoose, { Types } from 'mongoose';
+import { CustomerOrder } from '../models/CustomerOrder';
 import { Transaction, type ITransaction, type TransactionType } from '../models/Transaction';
 import { badRequest, conflict, notFound } from '../utils/errors';
 import { buildDateRange } from '../utils/dateRange';
@@ -42,6 +43,14 @@ export interface TransactionSummary {
   upiInPaise: number;
   upiOutPaise: number;
   netPaise: number;
+  count: number;
+}
+
+export interface DailySalesBucket {
+  date: string;
+  salePaise: number;
+  cashPaise: number;
+  upiPaise: number;
   count: number;
 }
 
@@ -153,6 +162,24 @@ export async function createTransaction(
   }
 }
 
+async function syncOrderFromTransaction(
+  session: mongoose.ClientSession,
+  transaction: ITransaction & { _id: Types.ObjectId },
+): Promise<void> {
+  const order = await CustomerOrder.findOne({ transactionId: transaction._id }).session(session);
+  if (!order) return;
+
+  const itemsTotalPaise = order.items.reduce((sum, item) => sum + item.lineTotalPaise, 0);
+
+  order.date = transaction.date;
+  order.itemsTotalPaise = itemsTotalPaise;
+  order.roundOffPaise = transaction.amountPaise - itemsTotalPaise;
+  order.totalPaise = transaction.amountPaise;
+  order.cashPaise = transaction.cashPaise;
+  order.upiPaise = transaction.upiPaise;
+  await order.save({ session });
+}
+
 export async function updateTransaction(
   transactionId: string,
   input: TransactionInput,
@@ -198,6 +225,10 @@ export async function updateTransaction(
       transaction.items = mapTransactionItems(input.items);
       await transaction.save({ session });
 
+      if (input.type === 'sale') {
+        await syncOrderFromTransaction(session, transaction);
+      }
+
       result = { before, after: transaction.toObject() as unknown as Record<string, unknown> };
     });
 
@@ -240,6 +271,21 @@ export async function voidTransaction(
       transaction.voidReason = reason;
       transaction.voidedBy = new Types.ObjectId(actor.id);
       await transaction.save({ session });
+
+      if (transaction.type === 'sale') {
+        await CustomerOrder.updateOne(
+          { transactionId: transaction._id, status: 'recorded' },
+          {
+            $set: {
+              status: 'void',
+              voidedAt: transaction.voidedAt,
+              voidReason: reason,
+              voidedBy: new Types.ObjectId(actor.id),
+            },
+          },
+          { session },
+        );
+      }
 
       result = { before, after: transaction.toObject() as unknown as Record<string, unknown> };
     });
@@ -285,4 +331,36 @@ export async function listTransactions(query: {
 export async function getSummary(from?: Date, to?: Date): Promise<TransactionSummary> {
   const transactions = await Transaction.find({ ...buildDateRange(from, to), status: 'recorded' }).lean();
   return summarizeTransactions(transactions);
+}
+
+function isoDate(value: Date | string): string {
+  const date = new Date(value);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export async function getDailySales(from?: Date, to?: Date): Promise<DailySalesBucket[]> {
+  const transactions = await Transaction.find({
+    ...buildDateRange(from, to),
+    type: 'sale',
+    status: 'recorded',
+  })
+    .sort({ date: -1, createdAt: -1 })
+    .lean();
+
+  const days = new Map<string, DailySalesBucket>();
+
+  for (const transaction of transactions) {
+    const date = isoDate(transaction.date);
+    const bucket = days.get(date) ?? { date, salePaise: 0, cashPaise: 0, upiPaise: 0, count: 0 };
+    bucket.salePaise += transaction.amountPaise;
+    bucket.cashPaise += transaction.cashPaise;
+    bucket.upiPaise += transaction.upiPaise;
+    bucket.count += 1;
+    days.set(date, bucket);
+  }
+
+  return [...days.values()].sort((left, right) => right.date.localeCompare(left.date));
 }

@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
-export const accountKeys = ['cash', 'bank'] as const;
+export const transferAccountKeys = ['cash', 'bank', 'savings', 'electricity'] as const;
+export const openingBalanceAccountKeys = ['cash', 'bank', 'upi'] as const;
 
 export const transferSchema = z
   .object({
     date: z.coerce.date(),
-    from: z.enum(accountKeys),
-    to: z.enum(accountKeys),
+    from: z.enum(transferAccountKeys),
+    to: z.enum(transferAccountKeys),
     amount: z.number().positive().max(100_000_000),
     note: z.string().trim().max(200).optional(),
   })
