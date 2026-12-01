@@ -24,6 +24,19 @@ interface CartLine {
 
 type PaymentMode = 'cash' | 'upi';
 
+function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function offsetDateKey(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return localDateKey(date);
+}
+
 export function OrdersPage() {
   const queryClient = useQueryClient();
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
@@ -44,8 +57,9 @@ export function OrdersPage() {
   const [orderSuccess, setOrderSuccess] = useState('');
 
   const [search, setSearch] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(() => offsetDateKey(0));
+  const [toDate, setToDate] = useState(() => offsetDateKey(0));
+  const [activePreset, setActivePreset] = useState<string>('Today');
   const [includeVoid, setIncludeVoid] = useState(false);
   const [page, setPage] = useState(0);
 
@@ -597,12 +611,49 @@ export function OrdersPage() {
       )}
 
       <Card className="mb-5">
+        <div className="mb-4 flex flex-wrap gap-2">
+          {[
+            { label: 'All', nextFrom: '', nextTo: '' },
+            { label: 'Today', nextFrom: offsetDateKey(0), nextTo: offsetDateKey(0) },
+            { label: 'Yesterday', nextFrom: offsetDateKey(-1), nextTo: offsetDateKey(-1) },
+            { label: 'Last 7 days', nextFrom: offsetDateKey(-6), nextTo: offsetDateKey(0) },
+            {
+              label: 'This month',
+              nextFrom: localDateKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+              nextTo: offsetDateKey(0),
+            },
+          ].map((preset) => {
+            const active = activePreset === preset.label;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setActivePreset(preset.label);
+                  setFromDate(preset.nextFrom);
+                  setToDate(preset.nextTo);
+                  setPage(0);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-brand-800 text-white'
+                    : 'bg-slate-100 text-ink-700 hover:bg-slate-200'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
         <div className="grid gap-3 sm:grid-cols-4">
           <Field label="Search order or customer">
             <input
               className={inputClass}
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(0);
+              }}
               placeholder="Order #, name, or phone"
             />
           </Field>
@@ -611,7 +662,11 @@ export function OrdersPage() {
               type="date"
               className={inputClass}
               value={fromDate}
-              onChange={(event) => setFromDate(event.target.value)}
+              onChange={(event) => {
+                setActivePreset('custom');
+                setFromDate(event.target.value);
+                setPage(0);
+              }}
             />
           </Field>
           <Field label="To">
@@ -619,7 +674,11 @@ export function OrdersPage() {
               type="date"
               className={inputClass}
               value={toDate}
-              onChange={(event) => setToDate(event.target.value)}
+              onChange={(event) => {
+                setActivePreset('custom');
+                setToDate(event.target.value);
+                setPage(0);
+              }}
             />
           </Field>
           <div className="flex items-end pb-2">

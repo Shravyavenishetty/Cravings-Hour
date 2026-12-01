@@ -93,9 +93,9 @@ export function TransactionsPage({
   subtitle: string;
 }) {
   const queryClient = useQueryClient();
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [activePreset, setActivePreset] = useState<string>('All');
+  const [from, setFrom] = useState(() => offsetDateKey(0));
+  const [to, setTo] = useState(() => offsetDateKey(0));
+  const [activePreset, setActivePreset] = useState<string>('Today');
   const [status, setStatus] = useState<'recorded' | 'void' | 'all'>('recorded');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
