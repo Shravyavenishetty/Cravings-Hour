@@ -64,6 +64,25 @@ function round2(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }
 
+function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function offsetDateKey(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return localDateKey(date);
+}
+
+function relativeDayTag(dayKey: string): 'Today' | 'Yesterday' | null {
+  if (dayKey === offsetDateKey(0)) return 'Today';
+  if (dayKey === offsetDateKey(-1)) return 'Yesterday';
+  return null;
+}
+
 export function TransactionsPage({
   type,
   title,
@@ -239,6 +258,38 @@ export function TransactionsPage({
       </div>
 
       <Card className="mt-6">
+        <div className="mb-4 flex flex-wrap gap-2">
+          {[
+            { label: 'All', nextFrom: '', nextTo: '' },
+            { label: 'Today', nextFrom: offsetDateKey(0), nextTo: offsetDateKey(0) },
+            { label: 'Yesterday', nextFrom: offsetDateKey(-1), nextTo: offsetDateKey(-1) },
+            { label: 'Last 7 days', nextFrom: offsetDateKey(-6), nextTo: offsetDateKey(0) },
+            {
+              label: 'This month',
+              nextFrom: localDateKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+              nextTo: offsetDateKey(0),
+            },
+          ].map((preset) => {
+            const active = from === preset.nextFrom && to === preset.nextTo;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setFrom(preset.nextFrom);
+                  setTo(preset.nextTo);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-brand-800 text-white'
+                    : 'bg-slate-100 text-ink-700 hover:bg-slate-200'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
         <div className="grid gap-4 sm:grid-cols-4">
           <Field label="From date">
             <input className={inputClass} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
@@ -289,17 +340,25 @@ export function TransactionsPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {dailySales.map((day) => (
-                    <tr key={day.date} className="hover:bg-slate-50/60">
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-ink-900">
-                        {formatDate(`${day.date}T12:00:00`)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{formatCurrency(day.cashPaise)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{formatCurrency(day.upiPaise)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-ink-900">{formatCurrency(day.salePaise)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{day.count}</td>
-                    </tr>
-                  ))}
+                  {dailySales.map((day) => {
+                    const tag = relativeDayTag(day.date);
+                    return (
+                      <tr key={day.date} className="hover:bg-slate-50/60">
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-ink-900">
+                          {formatDate(`${day.date}T12:00:00`)}
+                          {tag && (
+                            <span className="ml-2 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-800">
+                              {tag}
+                            </span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{formatCurrency(day.cashPaise)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{formatCurrency(day.upiPaise)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-ink-900">{formatCurrency(day.salePaise)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-ink-700">{day.count}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot className="bg-slate-50 text-sm font-semibold text-ink-900">
                   <tr>
