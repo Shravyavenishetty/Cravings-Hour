@@ -95,6 +95,7 @@ export function TransactionsPage({
   const queryClient = useQueryClient();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [activePreset, setActivePreset] = useState<string>('All');
   const [status, setStatus] = useState<'recorded' | 'void' | 'all'>('recorded');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
@@ -270,12 +271,13 @@ export function TransactionsPage({
               nextTo: offsetDateKey(0),
             },
           ].map((preset) => {
-            const active = from === preset.nextFrom && to === preset.nextTo;
+            const active = activePreset === preset.label;
             return (
               <button
                 key={preset.label}
                 type="button"
                 onClick={() => {
+                  setActivePreset(preset.label);
                   setFrom(preset.nextFrom);
                   setTo(preset.nextTo);
                 }}
@@ -292,10 +294,26 @@ export function TransactionsPage({
         </div>
         <div className="grid gap-4 sm:grid-cols-4">
           <Field label="From date">
-            <input className={inputClass} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+            <input
+              className={inputClass}
+              type="date"
+              value={from}
+              onChange={(event) => {
+                setActivePreset('custom');
+                setFrom(event.target.value);
+              }}
+            />
           </Field>
           <Field label="To date">
-            <input className={inputClass} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+            <input
+              className={inputClass}
+              type="date"
+              value={to}
+              onChange={(event) => {
+                setActivePreset('custom');
+                setTo(event.target.value);
+              }}
+            />
           </Field>
           <Field label="Status">
             <select className={inputClass} value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
