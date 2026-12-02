@@ -40,24 +40,25 @@ export const updateProductSchema = z.object({
   active: z.boolean().optional(),
 });
 
+const orderItemSchema = z.object({
+  productId: z.string().trim().min(1),
+  variantName: z.string().trim().min(1),
+  toppingNames: z.array(z.string().trim().min(1)).default([]),
+  quantity: z.coerce.number().int().min(1).max(100),
+  unitPrice: z.coerce.number().min(0).max(100000).optional(),
+});
+
 export const createOrderSchema = z.object({
   date: z.coerce.date().default(() => new Date()),
   customerName: z.string().trim().max(100).optional(),
   customerPhone: z.string().trim().max(25).optional(),
-  items: z
-    .array(
-      z.object({
-        productId: z.string().trim().min(1),
-        variantName: z.string().trim().min(1),
-        toppingNames: z.array(z.string().trim().min(1)).default([]),
-        quantity: z.coerce.number().int().min(1).max(100),
-      }),
-    )
-    .min(1, 'Add at least one item to the order'),
+  items: z.array(orderItemSchema).min(1, 'Add at least one item to the order'),
   cashAmount: z.coerce.number().min(0).default(0),
   upiAmount: z.coerce.number().min(0).default(0),
   notes: z.string().trim().max(200).optional(),
 });
+
+export const updateOrderSchema = createOrderSchema;
 
 export const voidOrderSchema = z.object({
   reason: z.string().trim().min(3, 'Reason is required').max(200),

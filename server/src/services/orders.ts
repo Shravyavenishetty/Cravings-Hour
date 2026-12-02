@@ -5,18 +5,21 @@ import { Product } from '../models/Product';
 import { buildDateRange } from '../utils/dateRange';
 import { badRequest, conflict, notFound } from '../utils/errors';
 import { toPaise, type LedgerActor } from './cashBank';
-import { createTransaction, voidTransaction } from './transaction';
+import { createTransaction, updateTransaction, voidTransaction } from './transaction';
+
+export interface OrderItemInput {
+  productId: string;
+  variantName: string;
+  toppingNames: string[];
+  quantity: number;
+  unitPrice?: number;
+}
 
 export interface CreateOrderInput {
   date: Date;
   customerName?: string;
   customerPhone?: string;
-  items: {
-    productId: string;
-    variantName: string;
-    toppingNames: string[];
-    quantity: number;
-  }[];
+  items: OrderItemInput[];
   cashAmount: number;
   upiAmount: number;
   notes?: string;
@@ -46,8 +49,11 @@ async function generateOrderNumber(date: Date): Promise<string> {
   return `${prefix}${String(lastSeq + 1).padStart(4, '0')}`;
 }
 
-export async function createCustomerOrder(input: CreateOrderInput, actor: LedgerActor) {
-  const productIds = input.items.map((item) => item.productId);
+async function buildOrderItems(
+  items: OrderItemInput[],
+  allowInactive = false,
+): Promise<{ orderItems: IOrderItem[]; itemsTotalPaise: number }> {
+  const productIds = items.map((item) => item.productId);
   if (productIds.some((id) => !Types.ObjectId.isValid(id))) {
     throw badRequest('Invalid product in order');
   }
@@ -62,9 +68,9 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
   const orderItems: IOrderItem[] = [];
   let itemsTotalPaise = 0;
 
-  for (const item of input.items) {
+  for (const item of items) {
     const product = productMap.get(item.productId);
-    if (!product || !product.active) {
+    if (!product || (!allowInactive && !product.active)) {
       throw badRequest('One of the selected products is unavailable');
     }
 
@@ -83,8 +89,10 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
       return { name: found.name, pricePaise: found.pricePaise };
     });
 
+    const unitPricePaise =
+      item.unitPrice !== undefined ? toPaise(item.unitPrice, `${product.name} price`) : variant.pricePaise;
     const toppingsTotal = chosenToppings.reduce((sum, topping) => sum + topping.pricePaise, 0);
-    const unitWithToppings = variant.pricePaise + toppingsTotal;
+    const unitWithToppings = unitPricePaise + toppingsTotal;
     const lineTotalPaise = unitWithToppings * item.quantity;
     itemsTotalPaise += lineTotalPaise;
 
@@ -93,18 +101,22 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
       productName: product.name,
       categoryName: categoryMap.get(String(product.categoryId)) ?? 'Menu',
       variantName: variant.name,
-      unitPricePaise: variant.pricePaise,
+      unitPricePaise,
       toppings: chosenToppings,
       quantity: item.quantity,
       lineTotalPaise,
     });
   }
 
-  const cashPaise = toPaise(input.cashAmount, 'Cash amount');
-  const upiPaise = toPaise(input.upiAmount, 'UPI amount');
-  const { totalPaise, roundOffPaise } = resolveOrderTotals(itemsTotalPaise, cashPaise, upiPaise);
+  return { orderItems, itemsTotalPaise };
+}
 
-  const orderNumber = await generateOrderNumber(input.date);
+function buildSaleDescription(
+  orderNumber: string,
+  customerName: string | undefined,
+  orderItems: IOrderItem[],
+  roundOffPaise: number,
+): string {
   const summaryLabel = orderItems
     .map((item) => `${item.quantity}x ${item.productName}${item.variantName !== 'Regular' ? ` (${item.variantName})` : ''}`)
     .join(', ')
@@ -114,6 +126,18 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
       ? ''
       : ` • Round-off ${roundOffPaise > 0 ? '+' : '-'}₹${(Math.abs(roundOffPaise) / 100).toFixed(2)}`;
 
+  return `${orderNumber}${customerName ? ` • ${customerName.trim()}` : ''}: ${summaryLabel}${roundOffLabel}`.slice(0, 200);
+}
+
+export async function createCustomerOrder(input: CreateOrderInput, actor: LedgerActor) {
+  const { orderItems, itemsTotalPaise } = await buildOrderItems(input.items);
+
+  const cashPaise = toPaise(input.cashAmount, 'Cash amount');
+  const upiPaise = toPaise(input.upiAmount, 'UPI amount');
+  const { totalPaise, roundOffPaise } = resolveOrderTotals(itemsTotalPaise, cashPaise, upiPaise);
+
+  const orderNumber = await generateOrderNumber(input.date);
+
   const transaction = await createTransaction(
     {
       type: 'sale',
@@ -122,7 +146,7 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
       cashAmount: cashPaise / 100,
       upiAmount: upiPaise / 100,
       category: 'Customer Order',
-      description: `${orderNumber}${input.customerName ? ` • ${input.customerName.trim()}` : ''}: ${summaryLabel}${roundOffLabel}`.slice(0, 200),
+      description: buildSaleDescription(orderNumber, input.customerName, orderItems, roundOffPaise),
     },
     actor,
   );
@@ -151,6 +175,46 @@ export async function createCustomerOrder(input: CreateOrderInput, actor: Ledger
     await voidTransaction(String(transaction._id), 'Order creation failed rollback', actor).catch(() => {});
     throw err;
   }
+}
+
+export async function updateCustomerOrder(orderId: string, input: CreateOrderInput) {
+  if (!Types.ObjectId.isValid(orderId)) throw notFound('Order not found');
+  const order = await CustomerOrder.findById(orderId);
+  if (!order) throw notFound('Order not found');
+  if (order.status === 'void') throw conflict('Void orders cannot be edited');
+
+  const before = order.toObject() as unknown as Record<string, unknown>;
+  const { orderItems, itemsTotalPaise } = await buildOrderItems(input.items, true);
+
+  const cashPaise = toPaise(input.cashAmount, 'Cash amount');
+  const upiPaise = toPaise(input.upiAmount, 'UPI amount');
+  const { totalPaise, roundOffPaise } = resolveOrderTotals(itemsTotalPaise, cashPaise, upiPaise);
+
+  if (order.transactionId) {
+    await updateTransaction(String(order.transactionId), {
+      type: 'sale',
+      date: input.date,
+      amount: totalPaise / 100,
+      cashAmount: cashPaise / 100,
+      upiAmount: upiPaise / 100,
+      category: 'Customer Order',
+      description: buildSaleDescription(order.orderNumber, input.customerName, orderItems, roundOffPaise),
+    });
+  }
+
+  order.date = input.date;
+  order.customerName = input.customerName?.trim() || undefined;
+  order.customerPhone = input.customerPhone?.trim() || undefined;
+  order.items = orderItems;
+  order.itemsTotalPaise = itemsTotalPaise;
+  order.roundOffPaise = roundOffPaise;
+  order.totalPaise = totalPaise;
+  order.cashPaise = cashPaise;
+  order.upiPaise = upiPaise;
+  order.notes = input.notes?.trim() || undefined;
+  await order.save();
+
+  return { before, after: order.toObject() as unknown as Record<string, unknown> };
 }
 
 export async function listCustomerOrders(query: {

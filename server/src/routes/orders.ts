@@ -5,6 +5,7 @@ import {
   createCustomerOrder,
   getItemSales,
   listCustomerOrders,
+  updateCustomerOrder,
   voidCustomerOrder,
 } from '../services/orders';
 import { asyncHandler } from '../types/express';
@@ -12,6 +13,7 @@ import {
   createOrderSchema,
   itemSalesQuerySchema,
   orderQuerySchema,
+  updateOrderSchema,
   voidOrderSchema,
 } from '../validators/menu';
 
@@ -49,6 +51,25 @@ ordersRouter.post(
     });
 
     res.status(201).json({ order });
+  }),
+);
+
+ordersRouter.patch(
+  '/:id',
+  validateBody(updateOrderSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { before, after } = await updateCustomerOrder(String(req.params.id), req.body);
+
+    await writeAuditLog({
+      req,
+      action: 'CUSTOMER_ORDER_UPDATED',
+      entityType: 'customer_order',
+      entityId: String(req.params.id),
+      before,
+      after,
+    });
+
+    res.json({ order: after });
   }),
 );
 

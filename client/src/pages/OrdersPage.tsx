@@ -22,6 +22,14 @@ interface CartLine {
   quantity: number;
 }
 
+interface EditOrderItemDraft {
+  productId: string;
+  variantName: string;
+  toppingNames: string[];
+  quantity: number;
+  unitPrice: string;
+}
+
 type PaymentMode = 'cash' | 'upi';
 
 function localDateKey(date: Date): string {
@@ -66,6 +74,16 @@ export function OrdersPage() {
   const [voidTarget, setVoidTarget] = useState<CustomerOrder | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voidError, setVoidError] = useState('');
+
+  const [editingOrder, setEditingOrder] = useState<CustomerOrder | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editCustomerName, setEditCustomerName] = useState('');
+  const [editCustomerPhone, setEditCustomerPhone] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editPaymentMode, setEditPaymentMode] = useState<PaymentMode>('upi');
+  const [editReceivedAmount, setEditReceivedAmount] = useState('');
+  const [editItems, setEditItems] = useState<EditOrderItemDraft[]>([]);
+  const [editError, setEditError] = useState('');
 
   const menuQuery = useQuery({
     queryKey: ['menu', false],
@@ -238,14 +256,97 @@ export function OrdersPage() {
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['orders'] }),
+        queryClient.invalidateQueries({ queryKey: ['item-sales'] }),
         queryClient.invalidateQueries({ queryKey: ['transactions'] }),
         queryClient.invalidateQueries({ queryKey: ['cash-bank'] }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-orders'] }),
         queryClient.invalidateQueries({ queryKey: ['audit'] }),
       ]);
     },
     onError: (err) => {
       setOrderError(err instanceof ApiError ? err.message : 'Unable to record order');
+    },
+  });
+
+  const productLookup = useMemo(
+    () => new Map(products.map((product) => [product._id, product])),
+    [products],
+  );
+
+  const editItemsTotalPaise = useMemo(
+    () =>
+      editItems.reduce((sum, item) => {
+        const product = productLookup.get(item.productId);
+        const unitPaise = Math.round((Number(item.unitPrice) || 0) * 100);
+        const toppingsPaise = item.toppingNames.reduce((acc, toppingName) => {
+          const found = product?.toppings.find((t) => t.name === toppingName);
+          return acc + (found?.pricePaise ?? 0);
+        }, 0);
+        return sum + (unitPaise + toppingsPaise) * item.quantity;
+      }, 0),
+    [editItems, productLookup],
+  );
+
+  const openEditModal = (order: CustomerOrder) => {
+    setEditError('');
+    setEditingOrder(order);
+    setEditDate(toDateInputValue(order.date));
+    setEditCustomerName(order.customerName ?? '');
+    setEditCustomerPhone(order.customerPhone ?? '');
+    setEditNotes(order.notes ?? '');
+    setEditPaymentMode(order.cashPaise > 0 && order.upiPaise === 0 ? 'cash' : 'upi');
+    setEditReceivedAmount(String(order.totalPaise / 100));
+    setEditItems(
+      order.items.map((item) => ({
+        productId: item.productId,
+        variantName: item.variantName,
+        toppingNames: item.toppings.map((t) => t.name),
+        quantity: item.quantity,
+        unitPrice: String(item.unitPricePaise / 100),
+      })),
+    );
+  };
+
+  const updateOrderMutation = useMutation({
+    mutationFn: () => {
+      const receivedRupees =
+        editReceivedAmount.trim() === ''
+          ? editItemsTotalPaise / 100
+          : Number(editReceivedAmount);
+      return api<{ order: CustomerOrder }>(`/orders/${editingOrder!._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          date: new Date(`${editDate}T12:00:00`).toISOString(),
+          customerName: editCustomerName.trim() || undefined,
+          customerPhone: editCustomerPhone.trim() || undefined,
+          items: editItems.map((item) => ({
+            productId: item.productId,
+            variantName: item.variantName,
+            toppingNames: item.toppingNames,
+            quantity: item.quantity,
+            unitPrice: Number(item.unitPrice),
+          })),
+          cashAmount: editPaymentMode === 'cash' ? receivedRupees : 0,
+          upiAmount: editPaymentMode === 'upi' ? receivedRupees : 0,
+          notes: editNotes.trim() || undefined,
+        }),
+      });
+    },
+    onSuccess: async () => {
+      setEditingOrder(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['orders'] }),
+        queryClient.invalidateQueries({ queryKey: ['item-sales'] }),
+        queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash-bank'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-orders'] }),
+        queryClient.invalidateQueries({ queryKey: ['audit'] }),
+      ]);
+    },
+    onError: (err) => {
+      setEditError(err instanceof ApiError ? err.message : 'Unable to update order');
     },
   });
 
@@ -842,17 +943,26 @@ export function OrdersPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       {order.status === 'recorded' && (
-                        <Button
-                          variant="ghost"
-                          className="px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
-                          onClick={() => {
-                            setVoidError('');
-                            setVoidReason('');
-                            setVoidTarget(order);
-                          }}
-                        >
-                          Void
-                        </Button>
+                        <div className="inline-flex gap-1">
+                          <Button
+                            variant="ghost"
+                            className="px-2.5 py-1 text-xs"
+                            onClick={() => openEditModal(order)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            className="px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+                            onClick={() => {
+                              setVoidError('');
+                              setVoidReason('');
+                              setVoidTarget(order);
+                            }}
+                          >
+                            Void
+                          </Button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -1046,6 +1156,314 @@ export function OrdersPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingOrder)}
+        onClose={() => setEditingOrder(null)}
+        title={`Edit order ${editingOrder?.orderNumber ?? ''}`}
+        wide
+      >
+        {editingOrder && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setEditError('');
+              updateOrderMutation.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-medium text-ink-700">Order items & prices</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="px-2.5 py-1 text-xs"
+                  disabled={products.length === 0}
+                  onClick={() => {
+                    const first = products[0];
+                    if (!first) return;
+                    const firstVariant = first.variants[0];
+                    setEditItems((prev) => [
+                      ...prev,
+                      {
+                        productId: first._id,
+                        variantName: firstVariant?.name ?? 'Regular',
+                        toppingNames: [],
+                        quantity: 1,
+                        unitPrice: String((firstVariant?.pricePaise ?? 0) / 100),
+                      },
+                    ]);
+                    setEditReceivedAmount('');
+                  }}
+                >
+                  + Add item
+                </Button>
+              </div>
+
+              <div className="space-y-3">
+                {editItems.map((item, idx) => {
+                  const product = productLookup.get(item.productId);
+                  const variants = product?.variants ?? [{ name: item.variantName, pricePaise: 0 }];
+                  const toppings = product?.toppings ?? [];
+
+                  return (
+                    <div key={idx} className="rounded-xl border border-slate-200 p-3 space-y-2.5">
+                      <div className="grid gap-2 sm:grid-cols-12">
+                        <div className="sm:col-span-5">
+                          <label className="mb-1 block text-xs text-ink-500">Item</label>
+                          <select
+                            className={inputClass}
+                            value={item.productId}
+                            onChange={(event) => {
+                              const nextProduct = productLookup.get(event.target.value);
+                              const nextVariant = nextProduct?.variants[0];
+                              setEditItems((prev) =>
+                                prev.map((entry, i) =>
+                                  i === idx
+                                    ? {
+                                        ...entry,
+                                        productId: event.target.value,
+                                        variantName: nextVariant?.name ?? 'Regular',
+                                        toppingNames: [],
+                                        unitPrice: String((nextVariant?.pricePaise ?? 0) / 100),
+                                      }
+                                    : entry,
+                                ),
+                              );
+                              setEditReceivedAmount('');
+                            }}
+                          >
+                            {products.map((prod) => (
+                              <option key={prod._id} value={prod._id}>
+                                {prod.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-xs text-ink-500">Size / Option</label>
+                          <select
+                            className={inputClass}
+                            value={item.variantName}
+                            onChange={(event) => {
+                              const chosen = variants.find((v) => v.name === event.target.value);
+                              setEditItems((prev) =>
+                                prev.map((entry, i) =>
+                                  i === idx
+                                    ? {
+                                        ...entry,
+                                        variantName: event.target.value,
+                                        unitPrice:
+                                          chosen !== undefined
+                                            ? String(chosen.pricePaise / 100)
+                                            : entry.unitPrice,
+                                      }
+                                    : entry,
+                                ),
+                              );
+                              setEditReceivedAmount('');
+                            }}
+                          >
+                            {variants.map((variant) => (
+                              <option key={variant.name} value={variant.name}>
+                                {variant.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-xs text-ink-500">Price (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className={inputClass}
+                            value={item.unitPrice}
+                            onChange={(event) => {
+                              setEditItems((prev) =>
+                                prev.map((entry, i) =>
+                                  i === idx ? { ...entry, unitPrice: event.target.value } : entry,
+                                ),
+                              );
+                              setEditReceivedAmount('');
+                            }}
+                            required
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-xs text-ink-500">Qty</label>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min="1"
+                              max="100"
+                              className={inputClass}
+                              value={item.quantity}
+                              onChange={(event) => {
+                                const nextQty = Math.max(1, Number(event.target.value) || 1);
+                                setEditItems((prev) =>
+                                  prev.map((entry, i) =>
+                                    i === idx ? { ...entry, quantity: nextQty } : entry,
+                                  ),
+                                );
+                                setEditReceivedAmount('');
+                              }}
+                              required
+                            />
+                            {editItems.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="px-2 text-red-700"
+                                onClick={() => {
+                                  setEditItems((prev) => prev.filter((_, i) => i !== idx));
+                                  setEditReceivedAmount('');
+                                }}
+                              >
+                                ×
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {toppings.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {toppings.map((topping) => {
+                            const checked = item.toppingNames.includes(topping.name);
+                            return (
+                              <label
+                                key={topping.name}
+                                className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
+                                  checked
+                                    ? 'border-brand-700 bg-brand-50 text-brand-900'
+                                    : 'border-slate-200 text-ink-700'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) => {
+                                    setEditItems((prev) =>
+                                      prev.map((entry, i) =>
+                                        i === idx
+                                          ? {
+                                              ...entry,
+                                              toppingNames: event.target.checked
+                                                ? [...entry.toppingNames, topping.name]
+                                                : entry.toppingNames.filter((n) => n !== topping.name),
+                                            }
+                                          : entry,
+                                      ),
+                                    );
+                                    setEditReceivedAmount('');
+                                  }}
+                                />
+                                {topping.name}
+                                {topping.pricePaise > 0 ? ` (+${formatCurrency(topping.pricePaise)})` : ''}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Order date">
+                <input
+                  type="date"
+                  className={inputClass}
+                  value={editDate}
+                  onChange={(event) => setEditDate(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Customer name">
+                <input
+                  className={inputClass}
+                  value={editCustomerName}
+                  onChange={(event) => setEditCustomerName(event.target.value)}
+                  placeholder="Walk-in"
+                />
+              </Field>
+              <Field label="Phone">
+                <input
+                  className={inputClass}
+                  value={editCustomerPhone}
+                  onChange={(event) => setEditCustomerPhone(event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-ink-700">Payment method</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['upi', 'cash'] as PaymentMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setEditPaymentMode(mode)}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold uppercase transition ${
+                        editPaymentMode === mode
+                          ? 'border-brand-700 bg-brand-100 text-brand-800'
+                          : 'border-slate-300 bg-white text-ink-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Field
+                label="Amount received (₹)"
+                hint={`Items subtotal: ${formatCurrency(editItemsTotalPaise)}`}
+              >
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  className={inputClass}
+                  value={editReceivedAmount}
+                  placeholder={String(editItemsTotalPaise / 100)}
+                  onChange={(event) => setEditReceivedAmount(event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field label="Notes (optional)">
+              <input
+                className={inputClass}
+                value={editNotes}
+                onChange={(event) => setEditNotes(event.target.value)}
+              />
+            </Field>
+
+            {editError && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                {editError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setEditingOrder(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateOrderMutation.isPending}>
+                {updateOrderMutation.isPending ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
     </>
   );
